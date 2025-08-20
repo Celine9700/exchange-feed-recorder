@@ -24,6 +24,8 @@ void numbers() {
     CHECK(parse_decimal("0.00000001", d) && d.value == 1);
     CHECK(parse_decimal("92233720368.54775799", d) && d.value == 9'223'372'036'854'775'799);
     for (const char* bad : {"", ".", "1.", ".1", "-1", "1e5", "1.123456789", "92233720368.54775808", "99999999999999999999", "1.2.3", " 1"}) CHECK(!parse_decimal(bad, d));
+    std::int64_t t = 0;
+    CHECK(parse_rfc3339("1970-01-01T00:00:01Z", t) && t == 1'000'000'000);
 }
 
 }  // namespace

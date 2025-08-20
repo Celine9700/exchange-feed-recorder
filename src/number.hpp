@@ -56,4 +56,34 @@ inline bool parse_integer(std::string_view text, std::int64_t& out) {
     return true;
 }
 
+// 1970-01-01T00:00:01Z to nanoseconds since 1970.
+inline bool parse_rfc3339(std::string_view t, std::int64_t& out) {
+    if (t.size() < 20 || t[4] != '-' || t[7] != '-' || t[10] != 'T' || t[13] != ':' || t[16] != ':' ||
+        t.back() != 'Z')
+        return false;
+    std::int64_t part[6]{};
+    constexpr int at[6] = {0, 5, 8, 11, 14, 17};
+    constexpr int size[6] = {4, 2, 2, 2, 2, 2};
+    for (int i = 0; i < 6; ++i)
+        if (t[static_cast<std::size_t>(at[i])] == '-' ||
+            !parse_integer(t.substr(static_cast<std::size_t>(at[i]), static_cast<std::size_t>(size[i])), part[i]))
+            return false;
+    std::int64_t nanos = 0;
+    if (t[19] == '.') {
+        const std::string_view fraction = t.substr(20, t.size() - 21);
+        if (fraction.empty() || fraction.size() > 9 || fraction[0] == '-' || !parse_integer(fraction, nanos))
+            return false;
+        for (std::size_t i = fraction.size(); i < 9; ++i) nanos *= 10;
+    } else if (t.size() != 20) {
+        return false;
+    }
+    const std::chrono::year_month_day day{std::chrono::year{static_cast<int>(part[0])},
+                                          std::chrono::month{static_cast<unsigned>(part[1])},
+                                          std::chrono::day{static_cast<unsigned>(part[2])}};
+    if (!day.ok() || part[3] > 23 || part[4] > 59 || part[5] > 60) return false;
+    const std::int64_t days = std::chrono::sys_days{day}.time_since_epoch().count();
+    out = (((days * 24 + part[3]) * 60 + part[4]) * 60 + part[5]) * 1'000'000'000 + nanos;
+    return true;
+}
+
 }  // namespace feed
