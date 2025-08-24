@@ -26,6 +26,8 @@ void numbers() {
     for (const char* bad : {"", ".", "1.", ".1", "-1", "1e5", "1.123456789", "92233720368.54775808", "99999999999999999999", "1.2.3", " 1"}) CHECK(!parse_decimal(bad, d));
     std::int64_t t = 0;
     CHECK(parse_rfc3339("1970-01-01T00:00:01Z", t) && t == 1'000'000'000);
+    CHECK(crc32("123456789") == 0xCBF43926U);  // the standard check value
+    CHECK(crc32("6789", 4, crc32("12345")) == 0xCBF43926U);
 }
 
 }  // namespace

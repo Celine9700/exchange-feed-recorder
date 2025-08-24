@@ -86,4 +86,36 @@ inline bool parse_rfc3339(std::string_view t, std::int64_t& out) {
     return true;
 }
 
+namespace detail {
+consteval std::array<std::array<std::uint32_t, 256>, 8> crc_tables() {
+    std::array<std::array<std::uint32_t, 256>, 8> t{};
+    for (std::uint32_t i = 0; i < 256; ++i) {
+        std::uint32_t c = i;
+        for (int k = 0; k < 8; ++k) c = (c & 1U) ? 0xEDB88320U ^ (c >> 1) : c >> 1;
+        t[0][i] = c;
+    }
+    for (std::size_t s = 1; s < 8; ++s)
+        for (std::size_t i = 0; i < 256; ++i) t[s][i] = (t[s - 1][i] >> 8) ^ t[0][t[s - 1][i] & 255U];
+    return t;
+}
+inline constexpr auto crc_table = crc_tables();
+}  // namespace detail
+
+inline std::uint32_t crc32(const void* data, std::size_t size, std::uint32_t before = 0) {
+    const auto* p = static_cast<const unsigned char*>(data);
+    const auto& t = detail::crc_table;
+    std::uint32_t c = ~before;
+    for (; size >= 8; size -= 8, p += 8) {
+        std::uint32_t a, b;
+        std::memcpy(&a, p, 4);
+        std::memcpy(&b, p + 4, 4);
+        a ^= c;
+        c = t[7][a & 255U] ^ t[6][(a >> 8) & 255U] ^ t[5][(a >> 16) & 255U] ^ t[4][a >> 24] ^
+            t[3][b & 255U] ^ t[2][(b >> 8) & 255U] ^ t[1][(b >> 16) & 255U] ^ t[0][b >> 24];
+    }
+    for (; size > 0; --size, ++p) c = t[0][(c ^ *p) & 255U] ^ (c >> 8);
+    return ~c;
+}
+inline std::uint32_t crc32(std::string_view text) { return crc32(text.data(), text.size()); }
+
 }  // namespace feed
