@@ -11,6 +11,7 @@
 
 #include "check.hpp"
 #include "number.hpp"
+#include "json.hpp"
 
 using namespace feed;
 using namespace std::string_literals;
@@ -30,9 +31,25 @@ void numbers() {
     CHECK(crc32("6789", 4, crc32("12345")) == 0xCBF43926U);
 }
 
+void json() {
+    JsonDoc d;
+    for (const char* good : {"{}", "[]", " [1, -0.5e+3, \"a\\u00e9\\n\", true, false, null] ", "0", "{\"a\":{\"b\":[1]}}", "-0"}) CHECK(d.parse(good));
+    for (const char* bad : {"", "{", "[1,]", "{\"a\":1,}", "01", "1.", ".5", "+1", "[1 2]", "{a:1}", "\"\t\"", "\"\\x\"", "\"\\u12\"", "tru", "[1]]", "1e", "nul", "'a'", "NaN", "-"})
+        CHECK(!d.parse(bad));
+    CHECK(!d.parse(std::string(40, '[') + std::string(40, ']')));
+    CHECK(d.parse(R"({"u":12,"list":[["1.50","2"],["3","4"]],"last":"x"})"));
+    CHECK(d.root()["u"].text() == "12");
+    CHECK(d.root()["last"].text() == "x");
+    CHECK(!d.root()["missing"]["deeper"]);
+    int items = 0;
+    CHECK(d.root()["list"].each([&](JsonValue v) { return v.is(JsonType::array) && ++items > 0; }));
+    CHECK(items == 2);
+}
+
 }  // namespace
 
 int main() {
     numbers();
+    json();
     return finish("unit tests");
 }
