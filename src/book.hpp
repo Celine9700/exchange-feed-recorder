@@ -40,6 +40,11 @@ private:
     std::map<std::int64_t, Level, Order> levels_;
 };
 
+struct Checksum {
+    std::uint32_t value = 0;
+    std::int64_t tenth_bid = 0, tenth_ask = 0;  // the last prices it covers
+};
+
 class Book {
 public:
     using Bids = MapSide<std::greater<>>;
@@ -69,6 +74,38 @@ public:
         mix(0xB1D5A5C5ULL);
         asks.each(add);
         return h;
+    }
+
+    // Kraken's checksum: the ten best asks, then the ten best bids, each number written as the
+    // venue wrote it, without its point and without leading zeros.
+    // Also returns how deep it reached: a change beyond those prices cannot alter it.
+    Checksum kraken_checksum() const {
+        char text[20 * 40];
+        std::size_t used = 0;
+        const auto digits = [&](std::int64_t value, int decimals) {
+            for (int i = decimals; i < 8; ++i) value /= 10;
+            char reversed[20];
+            int n = 0;
+            for (; value > 0; value /= 10) reversed[n++] = static_cast<char>('0' + value % 10);
+            while (n > 0) text[used++] = reversed[--n];
+        };
+        Checksum out{0, 0, std::numeric_limits<std::int64_t>::max()};  // with fewer than ten levels, everything counts
+        int left = 10;
+        asks.each([&](const Level& l) {
+            digits(l.price, l.price_decimals);
+            digits(l.size, l.size_decimals);
+            if (--left == 0) out.tenth_ask = l.price;
+            return left > 0;
+        });
+        left = 10;
+        bids.each([&](const Level& l) {
+            digits(l.price, l.price_decimals);
+            digits(l.size, l.size_decimals);
+            if (--left == 0) out.tenth_bid = l.price;
+            return left > 0;
+        });
+        out.value = crc32(text, used);
+        return out;
     }
 };
 
