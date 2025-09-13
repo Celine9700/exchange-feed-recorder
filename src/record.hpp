@@ -77,4 +77,27 @@ private:
     std::uint64_t bytes_ = 0;
 };
 
+enum class ReadStatus { record, end, truncated, corrupt };
+
+// Reads from a file or from standard input ("-"). After damage it searches for the next record
+// whose checksum holds and reports how many bytes it had to skip.
+class Reader {
+public:
+    explicit Reader(const std::string& path);
+    ~Reader();
+    Reader(const Reader&) = delete;
+    Reader& operator=(const Reader&) = delete;
+    ReadStatus next(Header& h, std::string_view& payload);
+    const std::string& description() const { return description_; }
+    std::uint64_t skipped() const { return skipped_; }
+
+private:
+    bool fill(std::size_t need);
+    std::FILE* file_;
+    std::vector<char> buffer_;
+    std::size_t begin_ = 0, end_ = 0;
+    std::uint64_t skipped_ = 0;
+    std::string description_;
+};
+
 }  // namespace feed
