@@ -12,6 +12,8 @@
 #include "check.hpp"
 #include "number.hpp"
 #include "json.hpp"
+#include "record.hpp"
+#include "ring.hpp"
 
 using namespace feed;
 using namespace std::string_literals;
@@ -46,10 +48,101 @@ void json() {
     CHECK(items == 2);
 }
 
+void file_format() {
+    const auto path = (std::filesystem::temp_directory_path() / ("feed-test-" + std::to_string(::getpid()))).string();
+    std::filesystem::remove(path);
+    std::vector<std::size_t> ends;
+    {
+        Writer w(path, "{\"a\":1}");
+        ends.push_back(w.bytes());
+        for (int i = 0; i < 4; ++i) {
+            Header h{};
+            h.type = RecordType::message;
+            h.index = static_cast<std::uint64_t>(i);
+            w.write(h, std::string(static_cast<std::size_t>(10 * i), 'a'));
+            ends.push_back(w.bytes());
+        }
+        w.flush();
+    }
+    std::ifstream f(path, std::ios::binary);
+    const std::string whole((std::istreambuf_iterator<char>(f)), {});
+    CHECK(whole.size() == ends.back());
+    const auto read = [&](const std::string& bytes) {
+        std::ofstream(path, std::ios::binary | std::ios::trunc) << bytes;
+        std::string out;
+        Reader r(path);
+        Header h;
+        std::string_view p;
+        ReadStatus s;
+        while ((s = r.next(h, p)) != ReadStatus::end && s != ReadStatus::truncated) out += s == ReadStatus::record ? std::to_string(h.index) : "x";
+        return out + (s == ReadStatus::end ? "." : "t");
+    };
+    CHECK(read(whole) == "0123.");
+    // Cut the file at every length: whole records survive and the rest is reported.
+    for (std::size_t n = ends[0]; n < whole.size(); ++n) {
+        std::size_t complete = 0;
+        while (complete < 4 && ends[complete + 1] <= n) ++complete;
+        const std::string want = std::string("0123").substr(0, complete) + (n == ends[complete] ? "." : "t");
+        CHECK(read(whole.substr(0, n)) == want);
+    }
+    // Damage every byte of the second record in turn: only that record is lost, and it is noticed.
+    for (std::size_t at = ends[1]; at < ends[2]; ++at) {
+        std::string broken = whole;
+        broken[at] = static_cast<char>(broken[at] ^ 0x41);
+        const std::string got = read(broken);
+        CHECK(got == "0x23.");
+    }
+    std::string head = whole;
+    head[18] = 'X';
+    bool threw = false;
+    try {
+        read(head);
+    } catch (const std::exception&) {
+        threw = true;
+    }
+    CHECK(threw);
+    std::filesystem::remove(path);
+}
+
+void ring_threads() {
+    // A small ring that wraps thousands of times, with sizes from nothing to half of it.
+    Ring ring(8192);
+    constexpr int total = 60'000;
+    std::uint64_t refused = 0;
+    std::thread writer([&] {
+        std::mt19937 random(1);
+        std::string text;
+        for (int i = 0; i < total; ++i) {
+            text.assign(random() % (i % 50 ? 300 : 4000), static_cast<char>('a' + i % 26));
+            Header h{};
+            h.index = static_cast<std::uint64_t>(i);
+            while (!ring.push(h, text)) {
+                ++refused;
+                std::this_thread::yield();
+            }
+        }
+    });
+    bool good = true;
+    for (int i = 0; i < total; ++i) {
+        Header h;
+        std::string_view p;
+        while (!ring.front(h, p)) ring.wait(std::chrono::microseconds(1));
+        good = good && h.index == static_cast<std::uint64_t>(i) && p.find_first_not_of(static_cast<char>('a' + i % 26)) == std::string_view::npos;
+        ring.pop();
+    }
+    writer.join();
+    CHECK(good);
+    CHECK(refused > 0);
+    CHECK(ring.used() == 0 && ring.peak() <= ring.capacity());
+    CHECK(!ring.push(Header{}, std::string(9000, 'x')));
+}
+
 }  // namespace
 
 int main() {
     numbers();
     json();
+    file_format();
+    ring_threads();
     return finish("unit tests");
 }
