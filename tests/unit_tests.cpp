@@ -13,6 +13,7 @@
 #include "number.hpp"
 #include "json.hpp"
 #include "record.hpp"
+#include "ring.hpp"
 
 using namespace feed;
 using namespace std::string_literals;
@@ -103,11 +104,45 @@ void file_format() {
     std::filesystem::remove(path);
 }
 
+void ring_threads() {
+    // A small ring that wraps thousands of times, with sizes from nothing to half of it.
+    Ring ring(8192);
+    constexpr int total = 60'000;
+    std::uint64_t refused = 0;
+    std::thread writer([&] {
+        std::mt19937 random(1);
+        std::string text;
+        for (int i = 0; i < total; ++i) {
+            text.assign(random() % (i % 50 ? 300 : 4000), static_cast<char>('a' + i % 26));
+            Header h{};
+            h.index = static_cast<std::uint64_t>(i);
+            while (!ring.push(h, text)) {
+                ++refused;
+                std::this_thread::yield();
+            }
+        }
+    });
+    bool good = true;
+    for (int i = 0; i < total; ++i) {
+        Header h;
+        std::string_view p;
+        while (!ring.front(h, p)) ring.wait(std::chrono::microseconds(1));
+        good = good && h.index == static_cast<std::uint64_t>(i) && p.find_first_not_of(static_cast<char>('a' + i % 26)) == std::string_view::npos;
+        ring.pop();
+    }
+    writer.join();
+    CHECK(good);
+    CHECK(refused > 0);
+    CHECK(ring.used() == 0 && ring.peak() <= ring.capacity());
+    CHECK(!ring.push(Header{}, std::string(9000, 'x')));
+}
+
 }  // namespace
 
 int main() {
     numbers();
     json();
     file_format();
+    ring_threads();
     return finish("unit tests");
 }

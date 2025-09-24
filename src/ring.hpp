@@ -44,6 +44,7 @@ public:
         std::memcpy(to, &stored, sizeof stored);
         if (!payload.empty()) std::memcpy(to + sizeof stored, payload.data(), payload.size());
         head_.store(head + gap + need, std::memory_order_release);
+        head_.notify_one();
         const std::uint64_t used = head + gap + need - tail_.load(std::memory_order_relaxed);
         if (used > peak_.load(std::memory_order_relaxed)) peak_.store(used, std::memory_order_relaxed);
         return true;
@@ -70,6 +71,17 @@ public:
         return true;
     }
     void pop() { tail_.store(next_, std::memory_order_release); }
+
+    // Looks for a message for `spin`, then sleeps until the writer adds one.
+    void wait(std::chrono::nanoseconds spin) {
+        const std::uint64_t tail = tail_.load(std::memory_order_relaxed);
+        const auto until = std::chrono::steady_clock::now() + spin;
+        do {
+            for (int i = 0; i < 64; ++i)
+                if (head_.load(std::memory_order_acquire) != tail) return;
+        } while (std::chrono::steady_clock::now() < until);
+        head_.wait(tail, std::memory_order_acquire);
+    }
 
     std::uint64_t used() const {
         const std::uint64_t tail = tail_.load(std::memory_order_acquire);
