@@ -1,0 +1,20 @@
+// The client half of RFC 6455 without any networking, so every rule can be tested on plain bytes.
+#pragma once
+#include <array>
+#include <cstdint>
+#include <string>
+#include <string_view>
+
+namespace feed::ws {
+
+enum class Op : std::uint8_t { continuation = 0, text = 1, binary = 2, close = 8, ping = 9, pong = 10 };
+
+std::string base64(std::string_view bytes);
+std::string accept_key(std::string_view key);  // what the server must answer to our key
+
+// The request, and the check of the server's answer. Returns 0 while the answer is incomplete, its
+// length once it is accepted, and -1 with a reason when it must be refused.
+std::string upgrade_request(std::string_view host, std::string_view path, std::string_view key);
+int check_upgrade(std::string_view received, std::string_view key, std::string& error);
+
+}  // namespace feed::ws
