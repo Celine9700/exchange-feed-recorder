@@ -81,4 +81,20 @@ int check_upgrade(std::string_view received, std::string_view key, std::string& 
     return static_cast<int>(end + 4);
 }
 
+std::string encode(Op op, std::string_view payload, std::array<unsigned char, 4> mask) {
+    std::string out;
+    out += static_cast<char>(0x80U | static_cast<unsigned>(op));
+    const std::size_t n = payload.size();
+    if (n < 126) {
+        out += static_cast<char>(0x80U | n);
+    } else {
+        const int bytes = n < 65536 ? 2 : 8;
+        out += static_cast<char>(0x80U | (bytes == 2 ? 126U : 127U));
+        for (int i = bytes - 1; i >= 0; --i) out += static_cast<char>((n >> (8 * i)) & 0xFFU);
+    }
+    for (const unsigned char m : mask) out += static_cast<char>(m);
+    for (std::size_t i = 0; i < n; ++i) out += static_cast<char>(static_cast<unsigned char>(payload[i]) ^ mask[i % 4]);
+    return out;
+}
+
 }  // namespace feed::ws

@@ -14,6 +14,7 @@
 #include "json.hpp"
 #include "record.hpp"
 #include "ring.hpp"
+#include "websocket.hpp"
 
 using namespace feed;
 using namespace std::string_literals;
@@ -137,6 +138,24 @@ void ring_threads() {
     CHECK(!ring.push(Header{}, std::string(9000, 'x')));
 }
 
+void websocket() {
+    using namespace feed::ws;
+    CHECK(accept_key("dGhlIHNhbXBsZSBub25jZQ==") == "s3pPLMBiTxaQ9kYGzzhZRbK+xOo=");  // from RFC 6455
+    CHECK(encode(Op::text, "Hello", {0x37, 0xfa, 0x21, 0x3d}) == "\x81\x85\x37\xfa\x21\x3d\x7f\x9f\x4d\x51\x58");
+    CHECK(encode(Op::text, std::string(126, 'a'), {}).substr(1, 3) == "\xfe\x00\x7e"s);
+    CHECK(encode(Op::text, std::string(65536, 'a'), {}).substr(1, 9) == "\xff\x00\x00\x00\x00\x00\x01\x00\x00"s);
+
+    std::string why;
+    const std::string key = "dGhlIHNhbXBsZSBub25jZQ==";
+    const std::string yes = "HTTP/1.1 101 Switching Protocols\r\nupgrade: WebSocket\r\nCONNECTION: upgrade\r\nSec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\n\r\n";
+    CHECK(check_upgrade(yes + "extra", key, why) == static_cast<int>(yes.size()));
+    CHECK(check_upgrade(yes.substr(0, 60), key, why) == 0);
+    CHECK(check_upgrade(yes, "another key", why) == -1);
+    CHECK(check_upgrade("HTTP/1.1 403 Forbidden\r\n\r\n", key, why) == -1);
+    CHECK(check_upgrade(std::string(20000, 'x'), key, why) == -1);
+
+}
+
 }  // namespace
 
 int main() {
@@ -144,5 +163,6 @@ int main() {
     json();
     file_format();
     ring_threads();
+    websocket();
     return finish("unit tests");
 }

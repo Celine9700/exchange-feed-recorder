@@ -17,4 +17,7 @@ std::string accept_key(std::string_view key);  // what the server must answer to
 std::string upgrade_request(std::string_view host, std::string_view path, std::string_view key);
 int check_upgrade(std::string_view received, std::string_view key, std::string& error);
 
+// One whole frame. Clients must mask what they send, with a fresh unpredictable mask each time.
+std::string encode(Op op, std::string_view payload, std::array<unsigned char, 4> mask);
+
 }  // namespace feed::ws
