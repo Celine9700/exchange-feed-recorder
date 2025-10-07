@@ -97,4 +97,108 @@ std::string encode(Op op, std::string_view payload, std::array<unsigned char, 4>
     return out;
 }
 
+bool valid_utf8(std::string_view text) {
+    const auto* p = reinterpret_cast<const unsigned char*>(text.data());
+    const unsigned char* const end = p + text.size();
+    while (p < end) {
+        if (end - p >= 8) {
+            std::uint64_t word;
+            std::memcpy(&word, p, 8);
+            if ((word & 0x8080808080808080ULL) == 0) {
+                p += 8;
+                continue;
+            }
+        }
+        const unsigned c = *p++;
+        if (c < 0x80) continue;
+        const int more = c >= 0xF0 ? 3 : c >= 0xE0 ? 2 : 1;
+        if (c < 0xC2 || c > 0xF4 || end - p < more) return false;
+        unsigned code = c & (0x3FU >> more);
+        for (int i = 0; i < more; ++i, ++p) {
+            if ((*p & 0xC0U) != 0x80U) return false;
+            code = (code << 6) | (*p & 0x3FU);
+        }
+        if ((more == 2 && (code < 0x800 || (code >= 0xD800 && code < 0xE000))) ||
+            (more == 3 && (code < 0x10000 || code > 0x10FFFF)))
+            return false;
+    }
+    return true;
+}
+
+void Decoder::feed(const char* data, std::size_t size) {
+    if (used_ == buffer_.size()) {
+        buffer_.clear();
+        used_ = 0;
+    } else if (used_ > 65536) {
+        buffer_.erase(0, used_);
+        used_ = 0;
+    }
+    buffer_.append(data, size);
+}
+
+Decoder::Status Decoder::fail(std::uint16_t code, std::string why) {
+    close_code_ = code;
+    error_ = std::move(why);
+    return Status::error;
+}
+
+Decoder::Status Decoder::next(Op& op, std::string_view& payload) {
+    while (true) {
+        if (close_code_) return Status::error;
+        const auto* p = reinterpret_cast<const unsigned char*>(buffer_.data()) + used_;
+        const std::size_t have = buffer_.size() - used_;
+        if (have < 2) return Status::need_more;
+        const bool fin = p[0] & 0x80U;
+        const auto code = static_cast<std::uint8_t>(p[0] & 0x0FU);
+        if (p[0] & 0x70U) return fail(1002, "a reserved bit is set");
+        if (code > 10 || (code > 2 && code < 8)) return fail(1002, "unknown frame type");
+        if (p[1] & 0x80U) return fail(1002, "the server masked a frame");
+        std::uint64_t size = p[1] & 0x7FU;
+        std::size_t head = 2;
+        if (size >= 126) {
+            const std::size_t extra = size == 126 ? 2 : 8;
+            if (have < 2 + extra) return Status::need_more;
+            size = 0;
+            for (std::size_t i = 0; i < extra; ++i) size = (size << 8) | p[2 + i];
+            head += extra;
+            if (size < (extra == 2 ? 126U : 65536U)) return fail(1002, "a length is not in its shortest form");
+        }
+        const bool control = code >= 8;
+        if (control && (!fin || size > 125)) return fail(1002, "a control frame is split or too long");
+        // Refuse a large frame from its header, before storing any of it.
+        if (size > max_message_ || (!control && message_.size() + size > max_message_)) return fail(1009, "message too large");
+        if (have < head + size) return Status::need_more;
+        const std::string_view body(buffer_.data() + used_ + head, static_cast<std::size_t>(size));
+        used_ += head + static_cast<std::size_t>(size);
+        op = static_cast<Op>(code);
+        if (control) {
+            payload = body;
+            return Status::control;
+        }
+        if ((op == Op::continuation) != in_message_) return fail(1002, "a fragment is out of place");
+        if (op != Op::continuation) {
+            message_op_ = op;
+            if (fin) {
+                payload = body;
+                if (op == Op::text && !valid_utf8(body)) return fail(1007, "text is not UTF-8");
+                return Status::message;
+            }
+            message_.assign(body);
+            in_message_ = true;
+            continue;
+        }
+        message_.append(body);
+        if (!fin) continue;
+        in_message_ = false;
+        op = message_op_;
+        // Move the finished message aside so the next one starts from an empty size.
+        buffer_.replace(0, used_, message_);
+        used_ = message_.size();
+        message_.clear();
+        payload = std::string_view(buffer_.data(), used_);
+        if (op == Op::text && !valid_utf8(payload)) return fail(1007, "text is not UTF-8");
+        return Status::message;
+    }
+}
+
 }  // namespace feed::ws

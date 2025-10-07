@@ -154,6 +154,20 @@ void websocket() {
     CHECK(check_upgrade("HTTP/1.1 403 Forbidden\r\n\r\n", key, why) == -1);
     CHECK(check_upgrade(std::string(20000, 'x'), key, why) == -1);
 
+    // One message in three pieces with a ping between them, fed one byte at a time.
+    const std::string bytes = "\x01\x02He\x89\x01p\x00\x02ll\x80\x01o\x81\x02ok"s;
+    Decoder d(100);
+    std::string seen;
+    for (const char c : bytes) {
+        d.feed(&c, 1);
+        Op op{};
+        std::string_view p;
+        for (Decoder::Status s; (s = d.next(op, p)) != Decoder::Status::need_more;) {
+            CHECK(s != Decoder::Status::error);
+            seen += (s == Decoder::Status::control ? "ping:" : "text:") + std::string(p) + ";";
+        }
+    }
+    CHECK(seen == "ping:p;text:Hello;text:ok;");
 }
 
 }  // namespace
