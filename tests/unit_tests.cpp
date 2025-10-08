@@ -168,6 +168,29 @@ void websocket() {
         }
     }
     CHECK(seen == "ping:p;text:Hello;text:ok;");
+    const auto refused = [](const std::string& b, std::uint16_t code) {
+        Decoder x(100);
+        x.feed(b.data(), b.size());
+        Op op{};
+        std::string_view p;
+        Decoder::Status s;
+        while ((s = x.next(op, p)) == Decoder::Status::message || s == Decoder::Status::control) {}
+        return s == Decoder::Status::error && x.close_code() == code;
+    };
+    CHECK(refused("\x81\x81\x01\x02\x03\x04z"s, 1002));      // masked by the server
+    CHECK(refused("\xC1\x01z"s, 1002));                      // reserved bit
+    CHECK(refused("\x83\x01z"s, 1002));                      // unknown type
+    CHECK(refused("\x09\x01z"s, 1002));                      // split ping
+    CHECK(refused("\x89\x7e\x00\x7e"s, 1002));               // long ping
+    CHECK(refused("\x80\x01z"s, 1002));                      // continues nothing
+    CHECK(refused("\x01\x01z\x81\x01z"s, 1002));             // new message inside another
+    CHECK(refused("\x81\x7e\x00\x05hello"s, 1002));          // length not in shortest form
+    CHECK(refused("\x81\x7e\x00\xff"s, 1009));               // too large, refused from the header alone
+    CHECK(refused("\x81\x7f\xff\xff\xff\xff\xff\xff\xff\xff"s, 1009));
+    CHECK(refused("\x01\x40"s + std::string(64, 'a') + "\x80\x40"s, 1009));  // too large once joined
+    CHECK(refused("\x81\x02\xc3\x28"s, 1007));               // not UTF-8
+    CHECK(valid_utf8("plain ascii text, then \xc3\xa9 \xe2\x82\xac \xf0\x9f\x98\x80"));
+    for (const char* bad : {"\xc0\xaf", "\xed\xa0\x80", "\xf5\x80\x80\x80", "\xe2\x82", "\x80", "\xf4\x90\x80\x80", "\xe0\x80\x80"}) CHECK(!valid_utf8(bad));
 }
 
 }  // namespace
