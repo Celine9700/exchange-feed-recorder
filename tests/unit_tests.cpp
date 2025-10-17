@@ -15,6 +15,7 @@
 #include "record.hpp"
 #include "ring.hpp"
 #include "websocket.hpp"
+#include "engine.hpp"
 
 using namespace feed;
 using namespace std::string_literals;
@@ -193,6 +194,75 @@ void websocket() {
     for (const char* bad : {"\xc0\xaf", "\xed\xa0\x80", "\xf5\x80\x80\x80", "\xe2\x82", "\x80", "\xf4\x90\x80\x80", "\xe0\x80\x80"}) CHECK(!valid_utf8(bad));
 }
 
+struct Run {
+    Engine e;
+    std::uint64_t index = 0;
+    Header last{};
+    void type(Venue v, RecordType t, std::string_view p = {}) {
+        last = {};
+        last.type = t;
+        last.venue = v;
+        last.index = index;
+        last.mono_ns = static_cast<std::int64_t>(++index) * 1000;
+        e.process(last, p);
+    }
+    void say(Venue v, const std::string& p) { type(v, RecordType::message, p); }
+};
+
+std::string depth(int first, int last, const std::string& bids, const std::string& asks) {
+    return R"({"stream":"btcusdt@depth@100ms","data":{"e":"depthUpdate","E":1600000000814000,"s":"BTCUSDT","U":)" + std::to_string(first) + ",\"u\":" + std::to_string(last) +
+           ",\"b\":[" + bids + "],\"a\":[" + asks + "]}}";
+}
+std::string rest(int id) { return "{\"lastUpdateId\":" + std::to_string(id) + R"(,"bids":[["99.00","1"],["98.00","2"]],"asks":[["101.00","3"]]})"; }
+
+void binance_rules() {
+    const Venue b = Venue::binance;
+    Run r;
+    const auto& s = r.e.venue(0);
+    r.type(b, RecordType::connected);
+    CHECK(!r.e.wants_snapshot(0));  // the first update must come before the snapshot
+    r.say(b, depth(10, 12, R"(["99.50","1"])", ""));
+    CHECK(r.e.wants_snapshot(0) && r.last.seq_a == 10 && r.last.seq_b == 12 && r.last.venue_ns == 1'600'000'000'814'000'000);
+    r.type(b, RecordType::snapshot, rest(9));  // older than the first update seen: ask again
+    CHECK(!s.valid && s.count.snapshots_too_old == 1 && r.e.wants_snapshot(0));
+    r.say(b, depth(13, 15, R"(["99.00","0"])", ""));
+    r.type(b, RecordType::snapshot, rest(12));  // covers the first update, joins inside the second
+    CHECK(s.valid && s.sequence == 15 && s.book.bids.size() == 1 && s.book.bids.best().price == 98 * unit);
+    r.say(b, depth(13, 15, R"(["97.00","9"])", ""));  // a repeat changes nothing
+    CHECK(s.valid && s.book.bids.size() == 1 && s.count.duplicates == 1);
+    r.say(b, depth(16, 16, R"(["100.00","1"])", R"(["101.00","5"])"));
+    CHECK(s.book.bids.best().price == 100 * unit && s.book.asks.best().size == 5 * unit);
+    r.say(b, depth(18, 19, "", ""));  // 17 is missing
+    CHECK(!s.valid && s.intervals.back().reason == Reason::sequence_gap && r.e.wants_snapshot(0));
+    CHECK(s.book.bids.empty());
+    r.type(b, RecordType::snapshot, rest(18));  // the update after the gap was kept, so this joins
+    CHECK(s.valid && s.sequence == 19 && s.intervals.back().end_ns > s.intervals.back().begin_ns);
+    r.say(b, depth(20, 20, R"(["101.00","1"])", ""));
+    CHECK(!s.valid && s.intervals.back().reason == Reason::crossed);
+    r.say(b, depth(21, 21, "", ""));
+    r.type(b, RecordType::snapshot, rest(50));  // ahead of every update so far
+    CHECK(s.valid && s.sequence == 50);
+    r.say(b, depth(22, 50, R"(["99.00","7"])", ""));
+    CHECK(s.book.bids.best().size == unit);
+    r.say(b, depth(49, 51, R"(["99.00","7"])", ""));  // starts inside, ends after: applies
+    CHECK(s.valid && s.book.bids.best().size == 7 * unit);
+    r.say(b, "{\"stream\":");
+    CHECK(!s.valid && s.intervals.back().reason == Reason::bad_message);
+
+    r.say(b, R"({"stream":"btcusdt@bookTicker","data":{"u":60,"s":"BTCUSDT","b":"99.1","B":"1","a":"99.2","A":"2"}})");
+    CHECK(s.quote.valid && s.quote.ask_size == 2 * unit && r.e.quote_changed());
+    r.say(b, R"({"stream":"btcusdt@bookTicker","data":{"u":59,"s":"BTCUSDT","b":"90","B":"1","a":"91","A":"2"}})");
+    CHECK(s.quote.bid == 9'910'000'000 && s.count.old_quotes == 1 && !r.e.quote_changed());
+    r.type(b, RecordType::dropped);
+    CHECK(!s.quote.valid && r.e.quote_changed());
+    const auto trade = [](int id) { return R"({"stream":"btcusdt@trade","data":{"e":"trade","E":1600000001675123,"s":"BTCUSDT","t":)" + std::to_string(id) + R"(,"p":"99","q":"0.5","T":1600000001675001,"m":true}})"; };
+    r.say(b, trade(5));
+    CHECK(r.e.trades().size() == 1 && !r.e.trades()[0].buyer_took && r.e.trades()[0].size == unit / 2);
+    r.say(b, trade(6));
+    r.say(b, trade(9));
+    CHECK(s.count.trade_gaps == 1);
+}
+
 }  // namespace
 
 int main() {
@@ -201,5 +271,6 @@ int main() {
     file_format();
     ring_threads();
     websocket();
+    binance_rules();
     return finish("unit tests");
 }
