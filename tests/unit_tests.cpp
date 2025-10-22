@@ -263,6 +263,41 @@ void binance_rules() {
     CHECK(s.count.trade_gaps == 1);
 }
 
+std::string okx(const char* action, int before, int id, const std::string& bids, const std::string& asks) {
+    return R"({"arg":{"channel":"books","instId":"BTC-USDT"},"action":")"s + action + R"(","data":[{"asks":[)" + asks + "],\"bids\":[" + bids +
+           R"(],"ts":"1597026383085","prevSeqId":)" + std::to_string(before) + ",\"seqId\":" + std::to_string(id) + "}]}";
+}
+
+void okx_rules() {
+    const Venue o = Venue::okx;
+    Run r;
+    const auto& s = r.e.venue(1);
+    r.type(o, RecordType::connected);
+    CHECK(r.e.wants_snapshot(1));
+    r.say(o, okx("update", 5, 6, "", ""));
+    CHECK(!s.valid && s.count.ignored_while_invalid == 1);
+    r.say(o, okx("snapshot", -1, 10, R"(["99","1","0","1"])", R"(["101","1","0","1"])"));
+    CHECK(s.valid && s.sequence == 10 && r.last.venue_ns == 1'597'026'383'085'000'000);
+    // The four documented cases: normal, no change, reset to a lower number, normal again.
+    r.say(o, okx("update", 10, 15, R"(["99.5","2","0","1"])", ""));
+    r.say(o, okx("update", 15, 15, "", ""));
+    r.say(o, okx("update", 15, 3, "", ""));
+    r.say(o, okx("update", 3, 5, "", ""));
+    CHECK(s.valid && s.sequence == 5 && s.book.bids.best().price == 9'950'000'000);
+    r.say(o, okx("update", 3, 5, "", ""));
+    CHECK(s.valid && s.count.duplicates == 1);
+    r.say(o, okx("update", 7, 8, "", ""));
+    CHECK(!s.valid && s.intervals.back().reason == Reason::sequence_gap);
+    r.say(o, "pong");
+    CHECK(s.count.bad == 0);
+    r.say(o, R"({"event":"error","code":"60012","msg":"Invalid request"})");
+    CHECK(!s.valid);
+    r.say(o, okx("snapshot", -1, 20, R"(["99","1","0","1"])", R"(["101","1","0","1"])"));
+    CHECK(s.valid);
+    r.say(o, okx("update", 20, 21, R"(["-1","1","0","1"])", ""));
+    CHECK(!s.valid && s.intervals.back().reason == Reason::bad_message);
+}
+
 }  // namespace
 
 int main() {
@@ -272,5 +307,6 @@ int main() {
     ring_threads();
     websocket();
     binance_rules();
+    okx_rules();
     return finish("unit tests");
 }

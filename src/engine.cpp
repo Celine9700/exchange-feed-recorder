@@ -184,6 +184,7 @@ void Engine::process(Header& h, std::string_view payload) {
         return;
     }
     if (h.venue == Venue::binance) binance(h);
+    else if (h.venue == Venue::okx) okx(h);
 }
 
 void Engine::binance(Header& h) {
@@ -294,6 +295,90 @@ void Engine::binance_snapshot(Header& h) {
     }
     pending_.clear();
     after_update(Venue::binance, h);
+}
+
+void Engine::okx(Header& h) {
+    VenueState& s = at(Venue::okx);
+    const JsonValue root = json_.root();
+    if (const JsonValue event = root["event"]) {
+        h.kind = static_cast<std::uint8_t>(MessageKind::control);
+        if (event.text() == "error") invalidate(Venue::okx, Reason::subscribe_error, h, true);
+        return;
+    }
+    const std::string_view channel = root["arg"]["channel"].text();
+    const JsonValue data = root["data"];
+    if (!data.is(JsonType::array)) {
+        h.kind = static_cast<std::uint8_t>(MessageKind::control);
+        ++s.count.unknown;
+        return;
+    }
+    const bool snapshot = root["action"].text() == "snapshot";
+    const bool ok = data.each([&](JsonValue item) {
+        if (channel == "trades") {
+            Decimal price, size;
+            std::int64_t id = 0;
+            const std::string_view side = item["side"].text();
+            if (!epoch(item["ts"], h.venue_ns) || !integer(item["tradeId"], id) || !decimal(item["px"], price) ||
+                !decimal(item["sz"], size) || (side != "buy" && side != "sell"))
+                return false;
+            h.kind = static_cast<std::uint8_t>(MessageKind::trade);
+            if (trades_.empty()) h.seq_a = id;
+            h.seq_b = id;
+            ++s.count.trades;
+            trades_.push_back({price.value, size.value, h.venue_ns, id, side == "buy"});
+            return true;
+        }
+        if (channel != "books" && channel != "bbo-tbt") {
+            ++s.count.unknown;
+            return true;
+        }
+        if (!epoch(item["ts"], h.venue_ns) || !integer(item["seqId"], h.seq_b) || !levels(item["bids"], bids_, false) ||
+            !levels(item["asks"], asks_, false))
+            return false;
+        if (channel == "bbo-tbt") {
+            h.kind = static_cast<std::uint8_t>(MessageKind::quote);
+            ++s.count.quotes;
+            // After maintenance ids can restart, so an older id counts only with an older time.
+            if (h.seq_b < quote_sequence_[1] && h.venue_ns <= s.quote.venue_ns) {
+                ++s.count.old_quotes;
+                return true;
+            }
+            quote_sequence_[1] = h.seq_b;
+            if (bids_.empty() || asks_.empty()) {
+                quote_changed_ = s.quote.valid;
+                s.quote.valid = false;
+            } else {
+                set_quote(Venue::okx, h, bids_[0], asks_[0]);
+            }
+            return true;
+        }
+        if (!integer(item["prevSeqId"], h.seq_a)) return false;
+        h.kind = static_cast<std::uint8_t>(snapshot ? MessageKind::book_snapshot : MessageKind::depth);
+        ++s.count.depth;
+        if (h.venue_ns < depth_time_[1]) ++s.count.clock_steps_back;
+        depth_time_[1] = h.venue_ns;
+        if (snapshot) {
+            ++s.count.snapshots;
+            s.book.clear();
+        } else if (!s.valid) {
+            ++s.count.ignored_while_invalid;
+            return true;
+        } else if (h.seq_a != s.sequence) {
+            if (h.seq_b == s.sequence && h.seq_a == okx_previous_) {
+                ++s.count.duplicates;
+                return true;
+            }
+            invalidate(Venue::okx, Reason::sequence_gap, h, false);
+            return true;
+        }
+        for (const Level& l : bids_) s.book.bids.set(l);
+        for (const Level& l : asks_) s.book.asks.set(l);
+        if (h.seq_a != h.seq_b) okx_previous_ = h.seq_a;
+        s.sequence = h.seq_b;
+        after_update(Venue::okx, h);
+        return true;
+    });
+    if (!ok) bad(h);
 }
 
 }  // namespace feed
