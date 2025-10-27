@@ -185,6 +185,7 @@ void Engine::process(Header& h, std::string_view payload) {
     }
     if (h.venue == Venue::binance) binance(h);
     else if (h.venue == Venue::okx) okx(h);
+    else kraken(h);
 }
 
 void Engine::binance(Header& h) {
@@ -376,6 +377,63 @@ void Engine::okx(Header& h) {
         if (h.seq_a != h.seq_b) okx_previous_ = h.seq_a;
         s.sequence = h.seq_b;
         after_update(Venue::okx, h);
+        return true;
+    });
+    if (!ok) bad(h);
+}
+
+void Engine::kraken(Header& h) {
+    VenueState& s = at(Venue::kraken);
+    const JsonValue root = json_.root();
+    const std::string_view channel = root["channel"].text();
+    const JsonValue data = root["data"];
+    if (channel != "book" && channel != "trade") {
+        h.kind = static_cast<std::uint8_t>(MessageKind::control);
+        if (root["success"].text() == "false") invalidate(Venue::kraken, Reason::subscribe_error, h, true);
+        return;
+    }
+    const bool snapshot = root["type"].text() == "snapshot";
+    const bool ok = data.is(JsonType::array) && data.each([&](JsonValue item) {
+        if (channel == "trade") {
+            Decimal price, size;
+            std::int64_t id = 0;
+            const std::string_view side = item["side"].text();
+            if (!parse_rfc3339(item["timestamp"].text(), h.venue_ns) || !integer(item["trade_id"], id) ||
+                !decimal(item["price"], price) || !decimal(item["qty"], size) || (side != "buy" && side != "sell"))
+                return false;
+            h.kind = static_cast<std::uint8_t>(MessageKind::trade);
+            if (trades_.empty()) h.seq_a = id;
+            h.seq_b = id;
+            ++s.count.trades;
+            if (last_trade_[2] >= 0 && id != last_trade_[2] + 1) ++s.count.trade_gaps;
+            last_trade_[2] = id;
+            trades_.push_back({price.value, size.value, h.venue_ns, id, side == "buy"});
+            return true;
+        }
+        if (!parse_rfc3339(item["timestamp"].text(), h.venue_ns) || !integer(item["checksum"], h.seq_b) ||
+            !levels(item["bids"], bids_, true) || !levels(item["asks"], asks_, true))
+            return false;
+        h.kind = static_cast<std::uint8_t>(snapshot ? MessageKind::book_snapshot : MessageKind::depth);
+        ++s.count.depth;
+        if (h.venue_ns < depth_time_[2]) ++s.count.clock_steps_back;
+        depth_time_[2] = h.venue_ns;
+        if (snapshot) {
+            ++s.count.snapshots;
+            s.book.clear();
+        } else if (!s.valid) {
+            ++s.count.ignored_while_invalid;
+            return true;
+        }
+        for (const Level& l : bids_) s.book.bids.set(l);
+        for (const Level& l : asks_) s.book.asks.set(l);
+        s.book.bids.truncate(kraken_depth);
+        s.book.asks.truncate(kraken_depth);
+        s.sequence = h.seq_b;
+        if (static_cast<std::int64_t>(s.book.kraken_checksum().value) != h.seq_b) {
+            invalidate(Venue::kraken, Reason::checksum, h, true);
+            return true;
+        }
+        after_update(Venue::kraken, h);
         return true;
     });
     if (!ok) bad(h);

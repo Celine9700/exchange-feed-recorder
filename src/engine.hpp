@@ -89,6 +89,7 @@ private:
     void binance_depth(Header& h, JsonValue data);
     void binance_snapshot(Header& h);
     void okx(Header& h);
+    void kraken(Header& h);
     bool levels(JsonValue array, std::vector<Level>& out, bool objects) const;
 
     std::array<VenueState, venue_count> venues_;

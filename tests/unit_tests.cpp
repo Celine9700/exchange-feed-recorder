@@ -298,6 +298,36 @@ void okx_rules() {
     CHECK(!s.valid && s.intervals.back().reason == Reason::bad_message);
 }
 
+// The worked example in Kraken's documentation.
+const std::string kraken_example =
+    R"({"channel":"book","type":"snapshot","data":[{"symbol":"BTC/USD","bids":[{"price":45283.5,"qty":0.10000000},{"price":45283.4,"qty":1.54582015},)"
+    R"({"price":45282.1,"qty":0.10000000},{"price":45281.0,"qty":0.10000000},{"price":45280.3,"qty":1.54592586},{"price":45279.0,"qty":0.07990000},)"
+    R"({"price":45277.6,"qty":0.03310103},{"price":45277.5,"qty":0.30000000},{"price":45277.3,"qty":1.54602737},{"price":45276.6,"qty":0.15445238}],)"
+    R"("asks":[{"price":45285.2,"qty":0.00100000},{"price":45286.4,"qty":1.54571953},{"price":45286.6,"qty":1.54571109},{"price":45289.6,"qty":1.54560911},)"
+    R"({"price":45290.2,"qty":0.15890660},{"price":45291.8,"qty":1.54553491},{"price":45294.7,"qty":0.04454749},{"price":45296.1,"qty":0.35380000},)"
+    R"({"price":45297.5,"qty":0.09945542},{"price":45299.5,"qty":0.18772827}],"checksum":3310070434,"timestamp":"2023-10-06T17:35:55.440295Z"}]})";
+
+void kraken_rules() {
+    const Venue k = Venue::kraken;
+    Run r;
+    const auto& s = r.e.venue(2);
+    r.type(k, RecordType::connected);
+    r.say(k, kraken_example);
+    CHECK(s.valid && s.quote.valid && s.quote.bid == 4'528'350'000'000 && s.quote.ask_size == 100'000);
+    // Remove the best bid but keep the old checksum: the book must refuse it.
+    r.say(k, R"({"channel":"book","type":"update","data":[{"symbol":"BTC/USD","bids":[{"price":45283.5,"qty":0.00000000}],"asks":[],"checksum":3310070434,"timestamp":"2023-10-06T17:35:56.440295Z"}]})");
+    CHECK(!s.valid && !s.quote.valid && s.intervals.back().reason == Reason::checksum && r.e.wants_snapshot(2));
+    r.say(k, kraken_example);
+    CHECK(s.valid);
+    // 120 worse bids arrive. Only the best hundred may stay, and the checksum covers the top ten.
+    std::string more;
+    for (int i = 0; i < 120; ++i) more += (i ? "," : "") + ("{\"price\":" + std::to_string(44000 - i) + ".0,\"qty\":1.00000000}");
+    r.say(k, R"({"channel":"book","type":"update","data":[{"symbol":"BTC/USD","bids":[)" + more + R"(],"asks":[],"checksum":3310070434,"timestamp":"2023-10-06T17:35:57.440295Z"}]})");
+    CHECK(s.valid && s.book.bids.size() == 100 && s.book.asks.size() == 10);
+    r.say(k, R"({"method":"subscribe","success":false,"error":"Already subscribed"})");
+    CHECK(!s.valid && s.intervals.back().reason == Reason::subscribe_error);
+}
+
 }  // namespace
 
 int main() {
@@ -308,5 +338,6 @@ int main() {
     websocket();
     binance_rules();
     okx_rules();
+    kraken_rules();
     return finish("unit tests");
 }
