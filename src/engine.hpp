@@ -90,11 +90,13 @@ private:
     void binance_snapshot(Header& h);
     void okx(Header& h);
     void kraken(Header& h);
+    std::uint32_t kraken_checksum(bool snapshot);
     bool levels(JsonValue array, std::vector<Level>& out, bool objects) const;
 
     std::array<VenueState, venue_count> venues_;
     std::vector<Pending> pending_;
     std::int64_t okx_previous_ = -1;
+    Checksum kraken_{};                 // of the current top ten
     std::array<std::int64_t, venue_count> quote_sequence_{};
     std::array<std::int64_t, venue_count> last_trade_{};
     std::array<std::int64_t, venue_count> depth_time_{};

@@ -382,6 +382,15 @@ void Engine::okx(Header& h) {
     if (!ok) bad(h);
 }
 
+// Most changes are far below the top ten, where the last checksum still holds.
+std::uint32_t Engine::kraken_checksum(bool snapshot) {
+    bool touched = snapshot;
+    for (const Level& l : bids_) touched = touched || l.price >= kraken_.tenth_bid;
+    for (const Level& l : asks_) touched = touched || l.price <= kraken_.tenth_ask;
+    if (touched) kraken_ = at(Venue::kraken).book.kraken_checksum();
+    return kraken_.value;
+}
+
 void Engine::kraken(Header& h) {
     VenueState& s = at(Venue::kraken);
     const JsonValue root = json_.root();
@@ -429,7 +438,7 @@ void Engine::kraken(Header& h) {
         s.book.bids.truncate(kraken_depth);
         s.book.asks.truncate(kraken_depth);
         s.sequence = h.seq_b;
-        if (static_cast<std::int64_t>(s.book.kraken_checksum().value) != h.seq_b) {
+        if (static_cast<std::int64_t>(kraken_checksum(snapshot)) != h.seq_b) {
             invalidate(Venue::kraken, Reason::checksum, h, true);
             return true;
         }
