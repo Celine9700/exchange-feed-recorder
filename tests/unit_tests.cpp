@@ -15,6 +15,7 @@
 #include "record.hpp"
 #include "ring.hpp"
 #include "websocket.hpp"
+#include "engine.hpp"
 
 using namespace feed;
 using namespace std::string_literals;
@@ -193,6 +194,190 @@ void websocket() {
     for (const char* bad : {"\xc0\xaf", "\xed\xa0\x80", "\xf5\x80\x80\x80", "\xe2\x82", "\x80", "\xf4\x90\x80\x80", "\xe0\x80\x80"}) CHECK(!valid_utf8(bad));
 }
 
+struct Run {
+    Engine e;
+    std::uint64_t index = 0;
+    Header last{};
+    void type(Venue v, RecordType t, std::string_view p = {}) {
+        last = {};
+        last.type = t;
+        last.venue = v;
+        last.index = index;
+        last.mono_ns = static_cast<std::int64_t>(++index) * 1000;
+        e.process(last, p);
+    }
+    void say(Venue v, const std::string& p) { type(v, RecordType::message, p); }
+};
+
+std::string depth(int first, int last, const std::string& bids, const std::string& asks) {
+    return R"({"stream":"btcusdt@depth@100ms","data":{"e":"depthUpdate","E":1600000000814000,"s":"BTCUSDT","U":)" + std::to_string(first) + ",\"u\":" + std::to_string(last) +
+           ",\"b\":[" + bids + "],\"a\":[" + asks + "]}}";
+}
+std::string rest(int id) { return "{\"lastUpdateId\":" + std::to_string(id) + R"(,"bids":[["99.00","1"],["98.00","2"]],"asks":[["101.00","3"]]})"; }
+
+void binance_rules() {
+    const Venue b = Venue::binance;
+    Run r;
+    const auto& s = r.e.venue(0);
+    r.type(b, RecordType::connected);
+    CHECK(!r.e.wants_snapshot(0));  // the first update must come before the snapshot
+    r.say(b, depth(10, 12, R"(["99.50","1"])", ""));
+    CHECK(r.e.wants_snapshot(0) && r.last.seq_a == 10 && r.last.seq_b == 12 && r.last.venue_ns == 1'600'000'000'814'000'000);
+    r.type(b, RecordType::snapshot, rest(9));  // older than the first update seen: ask again
+    CHECK(!s.valid && s.count.snapshots_too_old == 1 && r.e.wants_snapshot(0));
+    r.say(b, depth(13, 15, R"(["99.00","0"])", ""));
+    r.type(b, RecordType::snapshot, rest(12));  // covers the first update, joins inside the second
+    CHECK(s.valid && s.sequence == 15 && s.book.bids.size() == 1 && s.book.bids.best().price == 98 * unit);
+    r.say(b, depth(13, 15, R"(["97.00","9"])", ""));  // a repeat changes nothing
+    CHECK(s.valid && s.book.bids.size() == 1 && s.count.duplicates == 1);
+    r.say(b, depth(16, 16, R"(["100.00","1"])", R"(["101.00","5"])"));
+    CHECK(s.book.bids.best().price == 100 * unit && s.book.asks.best().size == 5 * unit);
+    r.say(b, depth(18, 19, "", ""));  // 17 is missing
+    CHECK(!s.valid && s.intervals.back().reason == Reason::sequence_gap && r.e.wants_snapshot(0));
+    CHECK(s.book.bids.empty());
+    r.type(b, RecordType::snapshot, rest(18));  // the update after the gap was kept, so this joins
+    CHECK(s.valid && s.sequence == 19 && s.intervals.back().end_ns > s.intervals.back().begin_ns);
+    r.say(b, depth(20, 20, R"(["101.00","1"])", ""));
+    CHECK(!s.valid && s.intervals.back().reason == Reason::crossed);
+    r.say(b, depth(21, 21, "", ""));
+    r.type(b, RecordType::snapshot, rest(50));  // ahead of every update so far
+    CHECK(s.valid && s.sequence == 50);
+    r.say(b, depth(22, 50, R"(["99.00","7"])", ""));
+    CHECK(s.book.bids.best().size == unit);
+    r.say(b, depth(49, 51, R"(["99.00","7"])", ""));  // starts inside, ends after: applies
+    CHECK(s.valid && s.book.bids.best().size == 7 * unit);
+    r.say(b, "{\"stream\":");
+    CHECK(!s.valid && s.intervals.back().reason == Reason::bad_message);
+
+    r.say(b, R"({"stream":"btcusdt@bookTicker","data":{"u":60,"s":"BTCUSDT","b":"99.1","B":"1","a":"99.2","A":"2"}})");
+    CHECK(s.quote.valid && s.quote.ask_size == 2 * unit && r.e.quote_changed());
+    r.say(b, R"({"stream":"btcusdt@bookTicker","data":{"u":59,"s":"BTCUSDT","b":"90","B":"1","a":"91","A":"2"}})");
+    CHECK(s.quote.bid == 9'910'000'000 && s.count.old_quotes == 1 && !r.e.quote_changed());
+    r.type(b, RecordType::dropped);
+    CHECK(!s.quote.valid && r.e.quote_changed());
+    const auto trade = [](int id) { return R"({"stream":"btcusdt@trade","data":{"e":"trade","E":1600000001675123,"s":"BTCUSDT","t":)" + std::to_string(id) + R"(,"p":"99","q":"0.5","T":1600000001675001,"m":true}})"; };
+    r.say(b, trade(5));
+    CHECK(r.e.trades().size() == 1 && !r.e.trades()[0].buyer_took && r.e.trades()[0].size == unit / 2);
+    r.say(b, trade(6));
+    r.say(b, trade(9));
+    CHECK(s.count.trade_gaps == 1);
+}
+
+std::string okx(const char* action, int before, int id, const std::string& bids, const std::string& asks) {
+    return R"({"arg":{"channel":"books","instId":"BTC-USDT"},"action":")"s + action + R"(","data":[{"asks":[)" + asks + "],\"bids\":[" + bids +
+           R"(],"ts":"1597026383085","prevSeqId":)" + std::to_string(before) + ",\"seqId\":" + std::to_string(id) + "}]}";
+}
+
+void okx_rules() {
+    const Venue o = Venue::okx;
+    Run r;
+    const auto& s = r.e.venue(1);
+    r.type(o, RecordType::connected);
+    CHECK(r.e.wants_snapshot(1));
+    r.say(o, okx("update", 5, 6, "", ""));
+    CHECK(!s.valid && s.count.ignored_while_invalid == 1);
+    r.say(o, okx("snapshot", -1, 10, R"(["99","1","0","1"])", R"(["101","1","0","1"])"));
+    CHECK(s.valid && s.sequence == 10 && r.last.venue_ns == 1'597'026'383'085'000'000);
+    // The four documented cases: normal, no change, reset to a lower number, normal again.
+    r.say(o, okx("update", 10, 15, R"(["99.5","2","0","1"])", ""));
+    r.say(o, okx("update", 15, 15, "", ""));
+    r.say(o, okx("update", 15, 3, "", ""));
+    r.say(o, okx("update", 3, 5, "", ""));
+    CHECK(s.valid && s.sequence == 5 && s.book.bids.best().price == 9'950'000'000);
+    r.say(o, okx("update", 3, 5, "", ""));
+    CHECK(s.valid && s.count.duplicates == 1);
+    r.say(o, okx("update", 7, 8, "", ""));
+    CHECK(!s.valid && s.intervals.back().reason == Reason::sequence_gap);
+    r.say(o, "pong");
+    CHECK(s.count.bad == 0);
+    r.say(o, R"({"event":"error","code":"60012","msg":"Invalid request"})");
+    CHECK(!s.valid);
+    r.say(o, okx("snapshot", -1, 20, R"(["99","1","0","1"])", R"(["101","1","0","1"])"));
+    CHECK(s.valid);
+    r.say(o, okx("update", 20, 21, R"(["-1","1","0","1"])", ""));
+    CHECK(!s.valid && s.intervals.back().reason == Reason::bad_message);
+}
+
+// The worked example in Kraken's documentation.
+const std::string kraken_example =
+    R"({"channel":"book","type":"snapshot","data":[{"symbol":"BTC/USD","bids":[{"price":45283.5,"qty":0.10000000},{"price":45283.4,"qty":1.54582015},)"
+    R"({"price":45282.1,"qty":0.10000000},{"price":45281.0,"qty":0.10000000},{"price":45280.3,"qty":1.54592586},{"price":45279.0,"qty":0.07990000},)"
+    R"({"price":45277.6,"qty":0.03310103},{"price":45277.5,"qty":0.30000000},{"price":45277.3,"qty":1.54602737},{"price":45276.6,"qty":0.15445238}],)"
+    R"("asks":[{"price":45285.2,"qty":0.00100000},{"price":45286.4,"qty":1.54571953},{"price":45286.6,"qty":1.54571109},{"price":45289.6,"qty":1.54560911},)"
+    R"({"price":45290.2,"qty":0.15890660},{"price":45291.8,"qty":1.54553491},{"price":45294.7,"qty":0.04454749},{"price":45296.1,"qty":0.35380000},)"
+    R"({"price":45297.5,"qty":0.09945542},{"price":45299.5,"qty":0.18772827}],"checksum":3310070434,"timestamp":"2023-10-06T17:35:55.440295Z"}]})";
+
+void kraken_rules() {
+    const Venue k = Venue::kraken;
+    Run r;
+    const auto& s = r.e.venue(2);
+    r.type(k, RecordType::connected);
+    r.say(k, kraken_example);
+    CHECK(s.valid && s.quote.valid && s.quote.bid == 4'528'350'000'000 && s.quote.ask_size == 100'000);
+    // Remove the best bid but keep the old checksum: the book must refuse it.
+    r.say(k, R"({"channel":"book","type":"update","data":[{"symbol":"BTC/USD","bids":[{"price":45283.5,"qty":0.00000000}],"asks":[],"checksum":3310070434,"timestamp":"2023-10-06T17:35:56.440295Z"}]})");
+    CHECK(!s.valid && !s.quote.valid && s.intervals.back().reason == Reason::checksum && r.e.wants_snapshot(2));
+    r.say(k, kraken_example);
+    CHECK(s.valid);
+    // 120 worse bids arrive. Only the best hundred may stay, and the checksum covers the top ten.
+    std::string more;
+    for (int i = 0; i < 120; ++i) more += (i ? "," : "") + ("{\"price\":" + std::to_string(44000 - i) + ".0,\"qty\":1.00000000}");
+    r.say(k, R"({"channel":"book","type":"update","data":[{"symbol":"BTC/USD","bids":[)" + more + R"(],"asks":[],"checksum":3310070434,"timestamp":"2023-10-06T17:35:57.440295Z"}]})");
+    CHECK(s.valid && s.book.bids.size() == 100 && s.book.asks.size() == 10);
+    r.say(k, R"({"method":"subscribe","success":false,"error":"Already subscribed"})");
+    CHECK(!s.valid && s.intervals.back().reason == Reason::subscribe_error);
+}
+
+// Random changes all over a book. The engine reuses its last checksum when it can, so compare it
+// with one computed from scratch every time, and make sure a wrong one is still refused.
+void kraken_checksum_reuse() {
+    std::mt19937 random(3);
+    Engine e;
+    Book full;
+    int reused = 0;
+    std::uint32_t before = 0;
+    const auto text = [](std::int64_t tenths, int size) {
+        char out[80];
+        std::snprintf(out, sizeof out, "{\"price\":%lld.%lld,\"qty\":0.%08d}", static_cast<long long>(tenths / 10), static_cast<long long>(tenths % 10), size);
+        return std::string(out);
+    };
+    const auto say = [&](const char* type, const std::string& bids, const std::string& asks, std::uint32_t sum) {
+        Header h{};
+        h.type = RecordType::message;
+        h.venue = Venue::kraken;
+        e.process(h, R"({"channel":"book","type":")"s + type + R"(","data":[{"symbol":"BTC/USDT","bids":[)" + bids + "],\"asks\":[" + asks + "],\"checksum\":" + std::to_string(sum) + R"(,"timestamp":"2023-10-06T17:35:56.440295Z"}]})");
+    };
+    std::string bids, asks;
+    for (int i = 0; i < 12; ++i) {
+        full.bids.set({(5000 - i) * unit / 10, 1000, 1, 8});
+        full.asks.set({(5001 + i) * unit / 10, 1000, 1, 8});
+        bids += (i ? "," : "") + text(5000 - i, 1000);
+        asks += (i ? "," : "") + text(5001 + i, 1000);
+    }
+    say("snapshot", bids, asks, full.kraken_checksum().value);
+    CHECK(e.venue(2).valid);
+    bool agreed = true;
+    for (int i = 0; i < 20'000; ++i) {
+        const bool bid = random() % 2;
+        const std::int64_t price = bid ? 5000 - static_cast<int>(random() % 40) : 5001 + static_cast<int>(random() % 40);
+        int size = random() % 2 ? static_cast<int>(random() % 1000 + 1) : 0;
+        const Level level{price * unit / 10, size, 1, 8};
+        if ((bid ? full.bids.size() : full.asks.size()) < 3) size = 5;  // sometimes fewer than ten levels, never none
+        const Level kept{level.price, size, 1, 8};
+        if (bid) full.bids.set(kept);
+        else full.asks.set(kept);
+        const std::uint32_t sum = full.kraken_checksum().value;
+        reused += sum == before;
+        before = sum;
+        say("update", bid ? text(price, size) : "", bid ? "" : text(price, size), sum);
+        agreed = agreed && e.venue(2).valid && e.venue(2).book.hash() == full.hash();
+    }
+    CHECK(agreed);
+    CHECK(reused > 1000);
+    say("update", text(4000, 1), "", before + 1);
+    CHECK(!e.venue(2).valid);
+}
+
 }  // namespace
 
 int main() {
@@ -201,5 +386,9 @@ int main() {
     file_format();
     ring_threads();
     websocket();
+    binance_rules();
+    okx_rules();
+    kraken_rules();
+    kraken_checksum_reuse();
     return finish("unit tests");
 }
