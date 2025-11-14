@@ -18,7 +18,7 @@ add_library(feed src/json.cpp src/record.cpp src/engine.cpp src/websocket.cpp sr
 target_include_directories(feed PUBLIC src)
 target_link_libraries(feed PUBLIC OpenSSL::SSL OpenSSL::Crypto Threads::Threads)
 enable_testing()
-foreach(name unit_tests)
+foreach(name unit_tests network_tests)
   add_executable(${name} tests/${name}.cpp)
   target_link_libraries(${name} feed)
   add_test(NAME ${name} COMMAND ${name})
