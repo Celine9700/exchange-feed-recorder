@@ -16,6 +16,7 @@
 #include "ring.hpp"
 #include "websocket.hpp"
 #include "engine.hpp"
+#include "builder.hpp"
 
 using namespace feed;
 using namespace std::string_literals;
@@ -378,6 +379,56 @@ void kraken_checksum_reuse() {
     CHECK(!e.venue(2).valid);
 }
 
+// A ring too small for the traffic: every loss must be counted, told to the builder, and turn the book off.
+void overload() {
+    Ring ring(4096);
+    Engine engine;
+    SnapshotWish wish;
+    Status status;
+    std::uint64_t lost = 0, told = 0;
+    std::atomic<bool> held{true};
+    BuilderOptions slow;
+    slow.before = [&held](const Header&) {
+        while (held.load()) std::this_thread::yield();
+    };
+    slow.after = [&told](const Header& h) {
+        if (h.type == RecordType::dropped) told += static_cast<std::uint64_t>(h.seq_a);
+    };
+    std::thread books([&] { build_books(ring, nullptr, engine, wish, status, slow); });
+    std::uint64_t waiting = 0;
+    const auto put = [&](RecordType type, const std::string& text) {
+        Header h{};
+        h.venue = Venue::okx;
+        h.mono_ns = mono_now();
+        if (waiting) {
+            h.type = RecordType::dropped;
+            h.seq_a = static_cast<std::int64_t>(waiting);
+            if (ring.push(h, {})) waiting = 0;
+        }
+        h.type = type;
+        h.seq_a = 0;
+        if (waiting || !ring.push(h, text)) {
+            ++waiting;
+            ++lost;
+        }
+    };
+    put(RecordType::connected, "");
+    put(RecordType::message, okx("snapshot", -1, 1, R"(["99","1","0","1"])", R"(["101","1","0","1"])"));
+    for (int i = 1; i < 60; ++i) put(RecordType::message, okx("update", i, i + 1, "", ""));
+    CHECK(lost > 0);
+    held.store(false);
+    while (ring.used()) std::this_thread::yield();
+    put(RecordType::message, okx("update", 60, 61, "", ""));
+    Header stop{};
+    stop.type = RecordType::stop;
+    stop.venue = Venue::none;
+    while (!ring.push(stop, {})) std::this_thread::yield();
+    books.join();
+    CHECK(told == lost);
+    CHECK(!engine.venue(1).valid && engine.venue(1).intervals.back().reason == Reason::ring_full);
+    CHECK(wish.wanted[1].load());
+}
+
 }  // namespace
 
 int main() {
@@ -390,5 +441,6 @@ int main() {
     okx_rules();
     kraken_rules();
     kraken_checksum_reuse();
+    overload();
     return finish("unit tests");
 }
