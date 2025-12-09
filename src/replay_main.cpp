@@ -1,4 +1,4 @@
-// replay <verify|export> <recording or -> ...: works on a finished recording.
+// replay <verify|stats|export> <recording or -> ...: works on a finished recording.
 #include <sys/resource.h>
 
 #include <algorithm>
@@ -16,6 +16,19 @@
 using namespace feed;
 
 namespace {
+
+struct Percentiles {
+    std::vector<std::uint32_t> values;
+    std::string text() {
+        if (values.empty()) return R"({"count":0})";
+        std::ranges::sort(values);
+        const auto at = [this](double q) { return values[static_cast<std::size_t>(q * static_cast<double>(values.size() - 1))]; };
+        char out[256];
+        std::snprintf(out, sizeof out, R"({"count":%zu,"p50":%u,"p90":%u,"p99":%u,"p999":%u,"max":%u})", values.size(), at(0.5), at(0.9),
+                      at(0.99), at(0.999), values.back());
+        return out;
+    }
+};
 
 // Rebuilds every book and compares it with what was live. Prints one line of JSON.
 int verify(const std::string& path, std::ofstream* quotes, std::ofstream* trades, std::ofstream* depth) {
@@ -118,6 +131,33 @@ int verify(const std::string& path, std::ofstream* quotes, std::ofstream* trades
     return mismatches || interval_mismatches ? 1 : 0;
 }
 
+// What the live run measured: receipt to finished book, and every period without a book.
+int stats(const std::string& path) {
+    Reader in(path);
+    Header h;
+    std::string_view payload;
+    Percentiles all, by_kind[7];
+    std::uint64_t per_second = 0, busiest = 0;
+    std::int64_t second = 0;
+    std::string gaps;
+    ReadStatus s;
+    while ((s = in.next(h, payload)) != ReadStatus::end && s != ReadStatus::truncated) {
+        if (s != ReadStatus::record) continue;
+        if (h.type == RecordType::interval) gaps += (gaps.empty() ? "" : ",") + std::string(payload);
+        if (h.type != RecordType::message) continue;
+        all.values.push_back(h.book_ns);
+        if (h.kind < 7) by_kind[h.kind].values.push_back(h.book_ns);
+        if (h.mono_ns / 1'000'000'000 != second) {
+            second = h.mono_ns / 1'000'000'000;
+            per_second = 0;
+        }
+        busiest = std::max(busiest, ++per_second);
+    }
+    std::printf(R"({"receipt_to_book_ns":{"all":%s,"depth":%s,"quote":%s,"trade":%s},"busiest_second":%llu,"intervals":[%s]})" "\n", all.text().c_str(),
+                by_kind[1].text().c_str(), by_kind[3].text().c_str(), by_kind[4].text().c_str(), static_cast<unsigned long long>(busiest), gaps.c_str());
+    return 0;
+}
+
 // Copies the first `seconds` of a recording, for a small sample.
 int cut(const std::string& from, const std::string& to, double seconds) {
     Reader in(from);
@@ -140,6 +180,7 @@ int main(int argc, char** argv) {
     try {
         const std::string mode = argc > 2 ? argv[1] : "";
         if (mode == "verify") return verify(argv[2], nullptr, nullptr, nullptr);
+        if (mode == "stats") return stats(argv[2]);
         if (mode == "cut" && argc == 5) return cut(argv[2], argv[3], std::stod(argv[4]));
         if (mode == "export" && argc == 4) {
             const std::string folder = argv[3];
@@ -151,6 +192,7 @@ int main(int argc, char** argv) {
         }
         std::fprintf(stderr,
                      "replay verify <recording>                    rebuild every book and compare it with the live run\n"
+                     "replay stats  <recording>                    delays and gaps measured live\n"
                      "replay export <recording> <folder>           quotes, trades and depth for the research scripts\n"
                      "replay cut    <recording> <output> <seconds> copy the beginning\n");
         return 2;
