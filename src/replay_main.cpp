@@ -1,4 +1,4 @@
-// replay <verify|stats|speed|export> <recording or -> ...: works on a finished recording.
+// replay <verify|stats|speed|flood|export> <recording or -> ...: works on a finished recording.
 #include <sys/resource.h>
 
 #include <algorithm>
@@ -221,6 +221,60 @@ int speed(const std::string& path, std::size_t limit) {
     return 0;
 }
 
+// Pushes recorded messages through the real ring to the real builder thread at a fixed rate.
+// The clock for each message starts when it was due, so a late sender does not hide a queue.
+int flood(const std::string& path, std::size_t limit, double rate) {
+    const Loaded data = load(path, limit);
+    Ring ring(std::size_t{16} << 20);
+    Engine engine;
+    SnapshotWish wish;
+    Status status;
+    Percentiles waits;
+    waits.values.reserve(data.items.size());
+    BuilderOptions options;
+    options.after = [&waits](const Header& h) {
+        if (h.type == RecordType::message) waits.values.push_back(h.book_ns);
+    };
+    std::uint64_t dropped = 0;
+    std::int64_t begin = 0, end = 0;
+    std::thread books([&] {
+        build_books(ring, nullptr, engine, wish, status, options);
+        end = mono_now();
+    });
+    begin = mono_now() + 1'000'000;
+    std::uint64_t unreported = 0;
+    for (std::size_t i = 0; i < data.items.size(); ++i) {
+        const std::int64_t due = begin + static_cast<std::int64_t>(static_cast<double>(i) * 1e9 / rate);
+        while (mono_now() < due) {}
+        Header h = data.items[i].h;
+        h.mono_ns = due;
+        if (unreported) {
+            Header lost = h;
+            lost.type = RecordType::dropped;
+            lost.seq_a = static_cast<std::int64_t>(unreported);
+            bool told = true;
+            for (int v = 0; v < venue_count && told; ++v) {
+                lost.venue = static_cast<Venue>(v);
+                told = ring.push(lost, {});
+            }
+            if (told) unreported = 0;
+        }
+        if (unreported || !ring.push(h, data.payload(data.items[i]))) {
+            ++dropped;
+            ++unreported;
+        }
+    }
+    Header last{};
+    last.type = RecordType::stop;
+    last.venue = Venue::none;
+    while (!ring.push(last, {})) std::this_thread::yield();
+    books.join();
+    std::printf(R"({"asked_per_second":%.0f,"handled_per_second":%.0f,"dropped":%llu,"ring_peak_bytes":%llu,"receipt_to_book_ns":%s})" "\n", rate,
+                static_cast<double>(data.items.size() - dropped) / (static_cast<double>(end - begin) / 1e9), static_cast<unsigned long long>(dropped),
+                static_cast<unsigned long long>(ring.peak()), waits.text().c_str());
+    return 0;
+}
+
 // Copies the first `seconds` of a recording, for a small sample.
 int cut(const std::string& from, const std::string& to, double seconds) {
     Reader in(from);
@@ -246,6 +300,7 @@ int main(int argc, char** argv) {
         if (mode == "verify") return verify(argv[2], nullptr, nullptr, nullptr);
         if (mode == "stats") return stats(argv[2]);
         if (mode == "speed") return speed(argv[2], count(3, 500'000));
+        if (mode == "flood" && argc > 3) return flood(argv[2], count(4, 500'000), std::stod(argv[3]));
         if (mode == "cut" && argc == 5) return cut(argv[2], argv[3], std::stod(argv[4]));
         if (mode == "export" && argc == 4) {
             const std::string folder = argv[3];
@@ -259,6 +314,7 @@ int main(int argc, char** argv) {
                      "replay verify <recording>                    rebuild every book and compare it with the live run\n"
                      "replay stats  <recording>                    delays and gaps measured live\n"
                      "replay speed  <recording> [messages]         processing time per message\n"
+                     "replay flood  <recording> <per second> [n]   push messages through the ring at a fixed rate\n"
                      "replay export <recording> <folder>           quotes, trades and depth for the research scripts\n"
                      "replay cut    <recording> <output> <seconds> copy the beginning\n");
         return 2;
