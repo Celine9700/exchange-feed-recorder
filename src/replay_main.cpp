@@ -1,4 +1,4 @@
-// replay <verify|stats|export> <recording or -> ...: works on a finished recording.
+// replay <verify|stats|speed|flood|export> <recording or -> ...: works on a finished recording.
 #include <sys/resource.h>
 
 #include <algorithm>
@@ -17,6 +17,12 @@ using namespace feed;
 
 namespace {
 
+long memory_kb() {
+    rusage use{};
+    getrusage(RUSAGE_SELF, &use);
+    return use.ru_maxrss;
+}
+
 struct Percentiles {
     std::vector<std::uint32_t> values;
     std::string text() {
@@ -29,6 +35,32 @@ struct Percentiles {
         return out;
     }
 };
+
+struct Loaded {
+    std::vector<char> bytes;
+    struct Item {
+        Header h;
+        std::size_t at;
+    };
+    std::vector<Item> items;
+    std::string_view payload(const Item& i) const { return {bytes.data() + i.at, i.h.size}; }
+};
+
+// Input for timing: a stretch of real messages held in memory so the disk is not measured.
+Loaded load(const std::string& path, std::size_t limit) {
+    Reader in(path);
+    Loaded out;
+    Header h;
+    std::string_view p;
+    ReadStatus s;
+    while ((s = in.next(h, p)) != ReadStatus::end && s != ReadStatus::truncated) {
+        if (s != ReadStatus::record || h.type == RecordType::checkpoint || h.type == RecordType::interval || h.type == RecordType::stop) continue;
+        out.items.push_back({h, out.bytes.size()});
+        out.bytes.insert(out.bytes.end(), p.begin(), p.end());
+        if (out.items.size() == limit) break;
+    }
+    return out;
+}
 
 // Rebuilds every book and compares it with what was live. Prints one line of JSON.
 int verify(const std::string& path, std::ofstream* quotes, std::ofstream* trades, std::ofstream* depth) {
@@ -158,6 +190,91 @@ int stats(const std::string& path) {
     return 0;
 }
 
+// Processing time of each message, already in memory, on one thread.
+int speed(const std::string& path, std::size_t limit) {
+    const Loaded data = load(path, limit);
+    Percentiles each[venue_count], all;
+    all.values.reserve(data.items.size());
+    {
+        Engine engine;
+        for (const Loaded::Item& item : data.items) {
+            Header h = item.h;
+            const std::int64_t begin = mono_now();
+            engine.process(h, data.payload(item));
+            const auto took = static_cast<std::uint32_t>(mono_now() - begin);
+            if (h.type != RecordType::message) continue;
+            all.values.push_back(took);
+            each[static_cast<int>(h.venue)].values.push_back(took);
+        }
+    }
+    Engine engine;
+    const std::int64_t begin = mono_now();
+    for (const Loaded::Item& item : data.items) {
+        Header h = item.h;
+        engine.process(h, data.payload(item));
+    }
+    const double seconds = static_cast<double>(mono_now() - begin) / 1e9;
+    std::printf(R"({"messages":%zu,"bytes":%zu,"per_second":%.0f,"ns":{"all":%s,"binance":%s,"okx":%s,"kraken":%s},"memory_kb":%ld,"final":"%016llx"})" "\n",
+                data.items.size(), data.bytes.size(), static_cast<double>(data.items.size()) / seconds, all.text().c_str(), each[0].text().c_str(),
+                each[1].text().c_str(), each[2].text().c_str(), memory_kb(),
+                static_cast<unsigned long long>(engine.venue(0).book.hash() ^ engine.venue(1).book.hash() ^ engine.venue(2).book.hash()));
+    return 0;
+}
+
+// Pushes recorded messages through the real ring to the real builder thread at a fixed rate.
+// The clock for each message starts when it was due, so a late sender does not hide a queue.
+int flood(const std::string& path, std::size_t limit, double rate) {
+    const Loaded data = load(path, limit);
+    Ring ring(std::size_t{16} << 20);
+    Engine engine;
+    SnapshotWish wish;
+    Status status;
+    Percentiles waits;
+    waits.values.reserve(data.items.size());
+    BuilderOptions options;
+    options.after = [&waits](const Header& h) {
+        if (h.type == RecordType::message) waits.values.push_back(h.book_ns);
+    };
+    std::uint64_t dropped = 0;
+    std::int64_t begin = 0, end = 0;
+    std::thread books([&] {
+        build_books(ring, nullptr, engine, wish, status, options);
+        end = mono_now();
+    });
+    begin = mono_now() + 1'000'000;
+    std::uint64_t unreported = 0;
+    for (std::size_t i = 0; i < data.items.size(); ++i) {
+        const std::int64_t due = begin + static_cast<std::int64_t>(static_cast<double>(i) * 1e9 / rate);
+        while (mono_now() < due) {}
+        Header h = data.items[i].h;
+        h.mono_ns = due;
+        if (unreported) {
+            Header lost = h;
+            lost.type = RecordType::dropped;
+            lost.seq_a = static_cast<std::int64_t>(unreported);
+            bool told = true;
+            for (int v = 0; v < venue_count && told; ++v) {
+                lost.venue = static_cast<Venue>(v);
+                told = ring.push(lost, {});
+            }
+            if (told) unreported = 0;
+        }
+        if (unreported || !ring.push(h, data.payload(data.items[i]))) {
+            ++dropped;
+            ++unreported;
+        }
+    }
+    Header last{};
+    last.type = RecordType::stop;
+    last.venue = Venue::none;
+    while (!ring.push(last, {})) std::this_thread::yield();
+    books.join();
+    std::printf(R"({"asked_per_second":%.0f,"handled_per_second":%.0f,"dropped":%llu,"ring_peak_bytes":%llu,"receipt_to_book_ns":%s})" "\n", rate,
+                static_cast<double>(data.items.size() - dropped) / (static_cast<double>(end - begin) / 1e9), static_cast<unsigned long long>(dropped),
+                static_cast<unsigned long long>(ring.peak()), waits.text().c_str());
+    return 0;
+}
+
 // Copies the first `seconds` of a recording, for a small sample.
 int cut(const std::string& from, const std::string& to, double seconds) {
     Reader in(from);
@@ -179,8 +296,11 @@ int cut(const std::string& from, const std::string& to, double seconds) {
 int main(int argc, char** argv) {
     try {
         const std::string mode = argc > 2 ? argv[1] : "";
+        const auto count = [&](int at, std::size_t standard) { return argc > at ? static_cast<std::size_t>(std::stoull(argv[at])) : standard; };
         if (mode == "verify") return verify(argv[2], nullptr, nullptr, nullptr);
         if (mode == "stats") return stats(argv[2]);
+        if (mode == "speed") return speed(argv[2], count(3, 500'000));
+        if (mode == "flood" && argc > 3) return flood(argv[2], count(4, 500'000), std::stod(argv[3]));
         if (mode == "cut" && argc == 5) return cut(argv[2], argv[3], std::stod(argv[4]));
         if (mode == "export" && argc == 4) {
             const std::string folder = argv[3];
@@ -193,6 +313,8 @@ int main(int argc, char** argv) {
         std::fprintf(stderr,
                      "replay verify <recording>                    rebuild every book and compare it with the live run\n"
                      "replay stats  <recording>                    delays and gaps measured live\n"
+                     "replay speed  <recording> [messages]         processing time per message\n"
+                     "replay flood  <recording> <per second> [n]   push messages through the ring at a fixed rate\n"
                      "replay export <recording> <folder>           quotes, trades and depth for the research scripts\n"
                      "replay cut    <recording> <output> <seconds> copy the beginning\n");
         return 2;
