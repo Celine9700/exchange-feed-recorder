@@ -17,6 +17,7 @@
 #include "websocket.hpp"
 #include "engine.hpp"
 #include "builder.hpp"
+#include "faults.hpp"
 
 using namespace feed;
 using namespace std::string_literals;
@@ -325,6 +326,10 @@ void kraken_rules() {
     for (int i = 0; i < 120; ++i) more += (i ? "," : "") + ("{\"price\":" + std::to_string(44000 - i) + ".0,\"qty\":1.00000000}");
     r.say(k, R"({"channel":"book","type":"update","data":[{"symbol":"BTC/USD","bids":[)" + more + R"(],"asks":[],"checksum":3310070434,"timestamp":"2023-10-06T17:35:57.440295Z"}]})");
     CHECK(s.valid && s.book.bids.size() == 100 && s.book.asks.size() == 10);
+    // A snapshot written by the fault injector reads back as the same book.
+    const std::uint64_t before = s.book.hash();
+    r.say(k, snapshot_text(r.e, k, r.last.venue_ns));
+    CHECK(s.valid && s.book.hash() == before);
     r.say(k, R"({"method":"subscribe","success":false,"error":"Already subscribed"})");
     CHECK(!s.valid && s.intervals.back().reason == Reason::subscribe_error);
 }
