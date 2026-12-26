@@ -77,7 +77,7 @@
   },
   "amendments": [
     {
-      "written": "2026-12-26 13:21 Toronto time, while the recording was still running",
+      "written": "2026-12-26 13:21 Eastern time, while the recording was still running",
       "what_happened": "The laptop slept during the night. The recording is one file but not one continuous session. It holds an evening stretch of about 2 h 36 min, a few broken minutes while the laptop woke and slept again, and an afternoon stretch from 18:14 UTC on 26 December. The sleeps were found from times and connection events alone (research/pauses.py).",
       "what_had_been_seen": "After the original plan was committed, the study code was developed on the first 15 minutes of the recording and its results on those minutes were seen. They lie in the fit part under both the old and the new rule. The recorder's status line also shows current prices. No other price had been analysed, and none from after the sleep.",
       "new_rules": {
