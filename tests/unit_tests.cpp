@@ -188,6 +188,56 @@ void kraken_rules() {
     CHECK(!s.valid && s.intervals.back().reason == Reason::subscribe_error);
 }
 
+// Random changes all over a book. The engine reuses its last checksum when it can, so compare it
+// with one computed from scratch every time, and make sure a wrong one is still refused.
+void kraken_checksum_reuse() {
+    std::mt19937 random(3);
+    Engine e;
+    Book full;
+    int reused = 0;
+    std::uint32_t before = 0;
+    const auto text = [](std::int64_t tenths, int size) {
+        char out[80];
+        std::snprintf(out, sizeof out, "{\"price\":%lld.%lld,\"qty\":0.%08d}", static_cast<long long>(tenths / 10), static_cast<long long>(tenths % 10), size);
+        return std::string(out);
+    };
+    const auto say = [&](const char* type, const std::string& bids, const std::string& asks, std::uint32_t sum) {
+        Header h{};
+        h.type = RecordType::message;
+        h.venue = Venue::kraken;
+        e.process(h, R"({"channel":"book","type":")"s + type + R"(","data":[{"symbol":"BTC/USDT","bids":[)" + bids + "],\"asks\":[" + asks + "],\"checksum\":" + std::to_string(sum) + R"(,"timestamp":"2023-10-06T17:35:56.440295Z"}]})");
+    };
+    std::string bids, asks;
+    for (int i = 0; i < 12; ++i) {
+        full.bids.set({(5000 - i) * unit / 10, 1000, 1, 8});
+        full.asks.set({(5001 + i) * unit / 10, 1000, 1, 8});
+        bids += (i ? "," : "") + text(5000 - i, 1000);
+        asks += (i ? "," : "") + text(5001 + i, 1000);
+    }
+    say("snapshot", bids, asks, full.kraken_checksum().value);
+    CHECK(e.venue(2).valid);
+    bool agreed = true;
+    for (int i = 0; i < 20'000; ++i) {
+        const bool bid = random() % 2;
+        const std::int64_t price = bid ? 5000 - static_cast<int>(random() % 40) : 5001 + static_cast<int>(random() % 40);
+        int size = random() % 2 ? static_cast<int>(random() % 1000 + 1) : 0;
+        const Level level{price * unit / 10, size, 1, 8};
+        if ((bid ? full.bids.size() : full.asks.size()) < 3) size = 5;  // sometimes fewer than ten levels, never none
+        const Level kept{level.price, size, 1, 8};
+        if (bid) full.bids.set(kept);
+        else full.asks.set(kept);
+        const std::uint32_t sum = full.kraken_checksum().value;
+        reused += sum == before;
+        before = sum;
+        say("update", bid ? text(price, size) : "", bid ? "" : text(price, size), sum);
+        agreed = agreed && e.venue(2).valid && e.venue(2).book.hash() == full.hash();
+    }
+    CHECK(agreed);
+    CHECK(reused > 1000);
+    say("update", text(4000, 1), "", before + 1);
+    CHECK(!e.venue(2).valid);
+}
+
 void websocket() {
     using namespace feed::ws;
     CHECK(accept_key("dGhlIHNhbXBsZSBub25jZQ==") == "s3pPLMBiTxaQ9kYGzzhZRbK+xOo=");  // from RFC 6455
@@ -390,6 +440,7 @@ int main() {
     binance_rules();
     okx_rules();
     kraken_rules();
+    kraken_checksum_reuse();
     websocket();
     ring_threads();
     file_format();
