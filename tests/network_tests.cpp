@@ -215,7 +215,8 @@ int main() {
                 receive(c);
             }
         });
-        const Outcome o = client(s.port, folder + "/good.pem", 700);
+        // Long enough for waits that double when "localhost" is tried on IPv6 first, where nothing listens.
+        const Outcome o = client(s.port, folder + "/good.pem", 2500);
         CHECK(heard == "1:first,1:second,10:hi,8:\x03\xe8");
         CHECK(has(o.text, "[up]one and two;three;[down the server closed the WebSocket][up]back;[down protocol error: the server masked a frame][up]"));
         CHECK(o.connects >= 3);
