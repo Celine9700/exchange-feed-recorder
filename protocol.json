@@ -91,6 +91,10 @@
         "added_check": "The main comparison at 500 ms inside each stretch alone, split 60/40, as a description of two times of day. It is not a test"
       },
       "unchanged": "Features, model, penalties, primary comparison, useful gain, corrections, block length, fees, delays and simulated orders"
+    },
+    {
+      "written": "2026-12-26, after the fit part was analysed and before the test part",
+      "new_rules": {"crossing": "An order larger than all displayed levels tries again at each new depth update for one second. On the fit part up to one simulated Binance order in ten had been skipped instead, in the fastest moments"}
     }
   ]
 }

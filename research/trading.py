@@ -5,8 +5,20 @@ from market import MS, S, VENUES
 
 
 def walk(venue, when, buy, size):
-    """Average price of crossing the displayed orders at one moment, or None if they are too few.
-    The quote channel gives the best price. The depth channel gives the levels behind it."""
+    """Average price of crossing the displayed orders. When they are too few, which happens in the
+    fastest moments, try again at each new depth update for one second. None if that fails too."""
+    price = walk_once(venue, when, buy, size)
+    if price is None:
+        a, b = np.searchsorted(venue.depth_t, [when, when + S], side="right")
+        for later in venue.depth_t[a:b]:
+            price = walk_once(venue, later, buy, size)
+            if price is not None:
+                break
+    return price
+
+
+def walk_once(venue, when, buy, size):
+    """The quote channel gives the best price. The depth channel gives the levels behind it."""
     i = int(venue.at(when))
     if i < 0 or not venue.valid[i]:
         return None

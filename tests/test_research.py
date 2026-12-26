@@ -153,6 +153,11 @@ def test_crossing_walks_the_levels():
     assert walk(v, 10 * MS, True, 3.0) == pytest.approx((1 * 101 + 2 * 102) / 3)
     assert walk(v, 10 * MS, False, 4.0) == pytest.approx((2 * 100 + 2 * 99) / 4)
     assert walk(v, 10 * MS, True, 7.0) is None
+    # Half a second later more is on offer, at worse prices.
+    v.depth_t = np.array([0, 500 * MS])
+    v.levels = np.vstack([v.levels, v.levels])
+    v.levels[1, 22:24] = 103.0, 20.0
+    assert walk(v, 10 * MS, True, 7.0) == pytest.approx((1 * 101 + 6 * 103) / 7)
 
 
 def test_resting_order_queue():
