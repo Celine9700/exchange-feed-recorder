@@ -1,0 +1,11 @@
+{
+  "records": 4218399,
+  "kraken_checksums": 1621381,
+  "okx_quote_compared": 160245,
+  "binance_quote_compared": 175141,
+  "books_compared": 1263,
+  "books_different": 0,
+  "kraken_checksum_errors": 0,
+  "binance_quote_different": 0,
+  "okx_quote_different": 0
+}

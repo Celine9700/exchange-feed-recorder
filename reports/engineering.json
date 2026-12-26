@@ -1,0 +1,656 @@
+{
+ "session": {
+  "replay": {
+   "records": 4218383,
+   "seconds": 17999.832,
+   "checkpoints": 421,
+   "checkpoint_mismatches": 0,
+   "intervals": 17,
+   "interval_mismatches": 0,
+   "damaged_places": 0,
+   "skipped_bytes": 0,
+   "cut_tail": false,
+   "dropped": 0,
+   "venues": {
+    "binance": {
+     "messages": 2235093,
+     "depth": 175188,
+     "quotes": 1637153,
+     "trades": 422746,
+     "snapshots": 6,
+     "snapshots_too_old": 0,
+     "duplicates": 1,
+     "ignored_while_invalid": 45,
+     "old_quotes": 0,
+     "trade_gaps": 0,
+     "unknown": 0,
+     "bad": 0,
+     "clock_steps_back": 0,
+     "invalid_periods": 6,
+     "invalid_seconds": 11.305591,
+     "levels": [
+      0,
+      0
+     ],
+     "book": "60eecc32a3c1e7a2"
+    },
+    "okx": {
+     "messages": 343547,
+     "depth": 160248,
+     "quotes": 147043,
+     "trades": 36241,
+     "snapshots": 5,
+     "snapshots_too_old": 0,
+     "duplicates": 0,
+     "ignored_while_invalid": 0,
+     "old_quotes": 0,
+     "trade_gaps": 0,
+     "unknown": 0,
+     "bad": 0,
+     "clock_steps_back": 0,
+     "invalid_periods": 5,
+     "invalid_seconds": 24.462222,
+     "levels": [
+      0,
+      0
+     ],
+     "book": "60eecc32a3c1e7a2"
+    },
+    "kraken": {
+     "messages": 1639705,
+     "depth": 1621381,
+     "quotes": 0,
+     "trades": 994,
+     "snapshots": 6,
+     "snapshots_too_old": 0,
+     "duplicates": 0,
+     "ignored_while_invalid": 0,
+     "old_quotes": 0,
+     "trade_gaps": 0,
+     "unknown": 0,
+     "bad": 0,
+     "clock_steps_back": 0,
+     "invalid_periods": 6,
+     "invalid_seconds": 8.338575,
+     "levels": [
+      0,
+      0
+     ],
+     "book": "60eecc32a3c1e7a2"
+    }
+   }
+  },
+  "live_delay_ns_in_each_stretch": [
+   {
+    "messages": 2625870,
+    "p50": 196975,
+    "p99": 646540,
+    "p999": 1005612,
+    "max": 16525861
+   },
+   {
+    "messages": 1493603,
+    "p50": 185057,
+    "p99": 735033,
+    "p999": 1065556,
+    "max": 9293182
+   }
+  ],
+  "busiest_second": 4801,
+  "periods_without_a_book": [
+   {
+    "venue": "kraken",
+    "reason": "disconnected",
+    "begin_ns": 9763408695787,
+    "end_ns": 9765267951027,
+    "begin_index": 2643142,
+    "end_index": 2643154
+   },
+   {
+    "venue": "okx",
+    "reason": "disconnected",
+    "begin_ns": 9763432303701,
+    "end_ns": 9765604648956,
+    "begin_index": 2643143,
+    "end_index": 2643253
+   },
+   {
+    "venue": "binance",
+    "reason": "disconnected",
+    "begin_ns": 9763623447928,
+    "end_ns": 9765839554398,
+    "begin_index": 2643144,
+    "end_index": 2643476
+   },
+   {
+    "venue": "kraken",
+    "reason": "disconnected",
+    "begin_ns": 9808120166276,
+    "end_ns": 9809950083892,
+    "begin_index": 2657815,
+    "end_index": 2657848
+   },
+   {
+    "venue": "binance",
+    "reason": "disconnected",
+    "begin_ns": 9808439529139,
+    "end_ns": 9810604197014,
+    "begin_index": 2657817,
+    "end_index": 2658755
+   },
+   {
+    "venue": "okx",
+    "reason": "disconnected",
+    "begin_ns": 9808158972396,
+    "end_ns": 9813180845766,
+    "begin_index": 2657816,
+    "end_index": 2661285
+   },
+   {
+    "venue": "okx",
+    "reason": "disconnected",
+    "begin_ns": 9867306785392,
+    "end_ns": 9868706803501,
+    "begin_index": 2689313,
+    "end_index": 2689349
+   },
+   {
+    "venue": "binance",
+    "reason": "disconnected",
+    "begin_ns": 9866963192425,
+    "end_ns": 9869186895117,
+    "begin_index": 2689312,
+    "end_index": 2689375
+   },
+   {
+    "venue": "kraken",
+    "reason": "disconnected",
+    "begin_ns": 9872428528386,
+    "end_ns": 9874133676372,
+    "begin_index": 2690253,
+    "end_index": 2690477
+   },
+   {
+    "venue": "kraken",
+    "reason": "disconnected",
+    "begin_ns": 9910315196121,
+    "end_ns": 9911605146720,
+    "begin_index": 2692659,
+    "end_index": 2692667
+   },
+   {
+    "venue": "binance",
+    "reason": "disconnected",
+    "begin_ns": 9910517968373,
+    "end_ns": 9912318811123,
+    "begin_index": 2692661,
+    "end_index": 2693295
+   },
+   {
+    "venue": "okx",
+    "reason": "disconnected",
+    "begin_ns": 9910315403483,
+    "end_ns": 9926182619518,
+    "begin_index": 2692660,
+    "end_index": 2693729
+   },
+   {
+    "venue": "kraken",
+    "reason": "disconnected",
+    "begin_ns": 9928622808766,
+    "end_ns": 9930276949478,
+    "begin_index": 2693776,
+    "end_index": 2693800
+   },
+   {
+    "venue": "binance",
+    "reason": "disconnected",
+    "begin_ns": 9928709927567,
+    "end_ns": 9931596276044,
+    "begin_index": 2693778,
+    "end_index": 2693927
+   }
+  ]
+ },
+ "forced_cuts": {
+  "label": "connections cut on purpose, one every ten seconds",
+  "replay": {
+   "records": 195718,
+   "seconds": 639.8,
+   "checkpoints": 19,
+   "checkpoint_mismatches": 0,
+   "intervals": 66,
+   "interval_mismatches": 0,
+   "damaged_places": 0,
+   "skipped_bytes": 0,
+   "cut_tail": false,
+   "dropped": 0,
+   "venues": {
+    "binance": {
+     "messages": 112466,
+     "depth": 6095,
+     "quotes": 84055,
+     "trades": 22294,
+     "snapshots": 22,
+     "snapshots_too_old": 0,
+     "duplicates": 0,
+     "ignored_while_invalid": 110,
+     "old_quotes": 0,
+     "trade_gaps": 0,
+     "unknown": 0,
+     "bad": 0,
+     "clock_steps_back": 0,
+     "invalid_periods": 22,
+     "invalid_seconds": 35.571368,
+     "levels": [
+      0,
+      0
+     ],
+     "book": "60eecc32a3c1e7a2"
+    },
+    "okx": {
+     "messages": 14709,
+     "depth": 5641,
+     "quotes": 5960,
+     "trades": 3042,
+     "snapshots": 22,
+     "snapshots_too_old": 0,
+     "duplicates": 0,
+     "ignored_while_invalid": 0,
+     "old_quotes": 0,
+     "trade_gaps": 0,
+     "unknown": 0,
+     "bad": 0,
+     "clock_steps_back": 0,
+     "invalid_periods": 22,
+     "invalid_seconds": 32.911734,
+     "levels": [
+      0,
+      0
+     ],
+     "book": "60eecc32a3c1e7a2"
+    },
+    "kraken": {
+     "messages": 68407,
+     "depth": 67676,
+     "quotes": 0,
+     "trades": 66,
+     "snapshots": 22,
+     "snapshots_too_old": 0,
+     "duplicates": 0,
+     "ignored_while_invalid": 0,
+     "old_quotes": 0,
+     "trade_gaps": 0,
+     "unknown": 0,
+     "bad": 0,
+     "clock_steps_back": 0,
+     "invalid_periods": 22,
+     "invalid_seconds": 29.756971,
+     "levels": [
+      0,
+      0
+     ],
+     "book": "60eecc32a3c1e7a2"
+    }
+   }
+  },
+  "recovery": {
+   "binance": {
+    "times": 21,
+    "median_ms": 1624.9,
+    "slowest_ms": 2353.7
+   },
+   "okx": {
+    "times": 21,
+    "median_ms": 1564.4,
+    "slowest_ms": 1741.5
+   },
+   "kraken": {
+    "times": 21,
+    "median_ms": 1420.2,
+    "slowest_ms": 1636.9
+   }
+  }
+ },
+ "waking_the_book_thread": {
+  "busy polling": {
+   "all": {
+    "count": 33540,
+    "p50": 91431,
+    "p90": 220184,
+    "p99": 1709260,
+    "p999": 8422025,
+    "max": 10226842
+   },
+   "depth": {
+    "count": 16606,
+    "p50": 105185,
+    "p90": 238994,
+    "p99": 887933,
+    "p999": 8942020,
+    "max": 10226842
+   },
+   "quote": {
+    "count": 13619,
+    "p50": 73739,
+    "p90": 174377,
+    "p99": 2355843,
+    "p999": 7295740,
+    "max": 9862023
+   },
+   "trade": {
+    "count": 3158,
+    "p50": 95094,
+    "p90": 234329,
+    "p99": 6624908,
+    "p999": 6715563,
+    "max": 6736694
+   }
+  },
+  "sleeping": {
+   "all": {
+    "count": 33243,
+    "p50": 197151,
+    "p90": 377605,
+    "p99": 723197,
+    "p999": 1147725,
+    "max": 2067841
+   },
+   "depth": {
+    "count": 15679,
+    "p50": 232422,
+    "p90": 418556,
+    "p99": 732254,
+    "p999": 1273760,
+    "max": 2067841
+   },
+   "quote": {
+    "count": 13814,
+    "p50": 161396,
+    "p90": 317360,
+    "p99": 590400,
+    "p999": 990833,
+    "max": 1253009
+   },
+   "trade": {
+    "count": 3593,
+    "p50": 182346,
+    "p90": 360457,
+    "p99": 931873,
+    "p999": 976350,
+    "max": 980515
+   }
+  }
+ },
+ "injected_faults": {
+  "label": "injected faults on recorded messages",
+  "records": 400000,
+  "answer_ms": 300,
+  "runs": [
+   {
+    "venue": "binance",
+    "fault": "duplicate",
+    "injected": 79,
+    "noticed": 0,
+    "wrong_top": 0,
+    "wrong_deep": 0,
+    "compared": 15381,
+    "median_off_ms": 0.0,
+    "max_off_ms": 0.0
+   },
+   {
+    "venue": "binance",
+    "fault": "reorder",
+    "injected": 78,
+    "noticed": 78,
+    "wrong_top": 0,
+    "wrong_deep": 0,
+    "compared": 15037,
+    "median_off_ms": 302.7,
+    "max_off_ms": 400.3
+   },
+   {
+    "venue": "binance",
+    "fault": "drop",
+    "injected": 78,
+    "noticed": 78,
+    "wrong_top": 0,
+    "wrong_deep": 0,
+    "compared": 15037,
+    "median_off_ms": 302.7,
+    "max_off_ms": 400.3
+   },
+   {
+    "venue": "binance",
+    "fault": "delay",
+    "injected": 78,
+    "noticed": 78,
+    "wrong_top": 0,
+    "wrong_deep": 0,
+    "compared": 15037,
+    "median_off_ms": 302.7,
+    "max_off_ms": 400.3
+   },
+   {
+    "venue": "binance",
+    "fault": "corrupt",
+    "injected": 78,
+    "noticed": 68,
+    "wrong_top": 47,
+    "wrong_deep": 656,
+    "compared": 15073,
+    "median_off_ms": 405.4,
+    "max_off_ms": 599.5
+   },
+   {
+    "venue": "binance",
+    "fault": "truncate",
+    "injected": 78,
+    "noticed": 78,
+    "wrong_top": 0,
+    "wrong_deep": 0,
+    "compared": 15034,
+    "median_off_ms": 402.5,
+    "max_off_ms": 602.1
+   },
+   {
+    "venue": "binance",
+    "fault": "reconnect",
+    "injected": 78,
+    "noticed": 78,
+    "wrong_top": 0,
+    "wrong_deep": 0,
+    "compared": 15034,
+    "median_off_ms": 402.5,
+    "max_off_ms": 602.1
+   },
+   {
+    "venue": "binance",
+    "fault": "ring_loss",
+    "injected": 78,
+    "noticed": 78,
+    "wrong_top": 0,
+    "wrong_deep": 0,
+    "compared": 15034,
+    "median_off_ms": 402.5,
+    "max_off_ms": 602.1
+   },
+   {
+    "venue": "okx",
+    "fault": "duplicate",
+    "injected": 74,
+    "noticed": 0,
+    "wrong_top": 0,
+    "wrong_deep": 0,
+    "compared": 14085,
+    "median_off_ms": 0.0,
+    "max_off_ms": 0.0
+   },
+   {
+    "venue": "okx",
+    "fault": "reorder",
+    "injected": 73,
+    "noticed": 73,
+    "wrong_top": 0,
+    "wrong_deep": 0,
+    "compared": 13772,
+    "median_off_ms": 324.3,
+    "max_off_ms": 731.1
+   },
+   {
+    "venue": "okx",
+    "fault": "drop",
+    "injected": 73,
+    "noticed": 73,
+    "wrong_top": 0,
+    "wrong_deep": 0,
+    "compared": 13772,
+    "median_off_ms": 324.3,
+    "max_off_ms": 731.1
+   },
+   {
+    "venue": "okx",
+    "fault": "delay",
+    "injected": 72,
+    "noticed": 125,
+    "wrong_top": 0,
+    "wrong_deep": 0,
+    "compared": 13601,
+    "median_off_ms": 340.3,
+    "max_off_ms": 501.3
+   },
+   {
+    "venue": "okx",
+    "fault": "corrupt",
+    "injected": 74,
+    "noticed": 9,
+    "wrong_top": 320,
+    "wrong_deep": 11538,
+    "compared": 14059,
+    "median_off_ms": 301.2,
+    "max_off_ms": 400.2
+   },
+   {
+    "venue": "okx",
+    "fault": "truncate",
+    "injected": 73,
+    "noticed": 73,
+    "wrong_top": 0,
+    "wrong_deep": 0,
+    "compared": 13842,
+    "median_off_ms": 328.0,
+    "max_off_ms": 731.1
+   },
+   {
+    "venue": "okx",
+    "fault": "reconnect",
+    "injected": 73,
+    "noticed": 73,
+    "wrong_top": 0,
+    "wrong_deep": 0,
+    "compared": 13842,
+    "median_off_ms": 328.0,
+    "max_off_ms": 731.1
+   },
+   {
+    "venue": "okx",
+    "fault": "ring_loss",
+    "injected": 73,
+    "noticed": 73,
+    "wrong_top": 0,
+    "wrong_deep": 0,
+    "compared": 13842,
+    "median_off_ms": 328.0,
+    "max_off_ms": 731.1
+   },
+   {
+    "venue": "kraken",
+    "fault": "duplicate",
+    "injected": 753,
+    "noticed": 0,
+    "wrong_top": 0,
+    "wrong_deep": 0,
+    "compared": 148971,
+    "median_off_ms": 0.0,
+    "max_off_ms": 0.0
+   },
+   {
+    "venue": "kraken",
+    "fault": "reorder",
+    "injected": 647,
+    "noticed": 420,
+    "wrong_top": 0,
+    "wrong_deep": 4585,
+    "compared": 126655,
+    "median_off_ms": 321.6,
+    "max_off_ms": 589.3
+   },
+   {
+    "venue": "kraken",
+    "fault": "drop",
+    "injected": 669,
+    "noticed": 332,
+    "wrong_top": 0,
+    "wrong_deep": 49917,
+    "compared": 131639,
+    "median_off_ms": 323.7,
+    "max_off_ms": 593.5
+   },
+   {
+    "venue": "kraken",
+    "fault": "delay",
+    "injected": 581,
+    "noticed": 806,
+    "wrong_top": 0,
+    "wrong_deep": 17936,
+    "compared": 115048,
+    "median_off_ms": 325.8,
+    "max_off_ms": 588.3
+   },
+   {
+    "venue": "kraken",
+    "fault": "corrupt",
+    "injected": 663,
+    "noticed": 352,
+    "wrong_top": 0,
+    "wrong_deep": 53531,
+    "compared": 130829,
+    "median_off_ms": 321.1,
+    "max_off_ms": 544.6
+   },
+   {
+    "venue": "kraken",
+    "fault": "truncate",
+    "injected": 606,
+    "noticed": 606,
+    "wrong_top": 0,
+    "wrong_deep": 0,
+    "compared": 118956,
+    "median_off_ms": 322.5,
+    "max_off_ms": 758.5
+   },
+   {
+    "venue": "kraken",
+    "fault": "reconnect",
+    "injected": 606,
+    "noticed": 606,
+    "wrong_top": 0,
+    "wrong_deep": 0,
+    "compared": 118956,
+    "median_off_ms": 322.5,
+    "max_off_ms": 758.5
+   },
+   {
+    "venue": "kraken",
+    "fault": "ring_loss",
+    "injected": 606,
+    "noticed": 606,
+    "wrong_top": 0,
+    "wrong_deep": 0,
+    "compared": 118956,
+    "median_off_ms": 322.5,
+    "max_off_ms": 758.5
+   }
+  ]
+ }
+}

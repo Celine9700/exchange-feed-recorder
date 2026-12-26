@@ -19,12 +19,13 @@ labels = []
 for y, r in enumerate(sorted(report["pairs"], key=lambda r: r["value"])):
     added = r["added"][0]
     ax.errorbar(100 * r["value"], y, xerr=[[100 * (r["value"] - r["low"])], [100 * (r["high"] - r["value"])]], fmt=MARKERS[added], color=COLORS[added], capsize=4, markersize=7)
-    labels.append(f"{NAMES[added]} helps forecast {NAMES[r['target']]}")
+    labels.append(f"{NAMES[r['target']]}, adding {NAMES[added]}")
 ax.set_yticks(range(len(labels)), labels)
 ax.axvline(0, color="0.4", lw=1)
-ax.set_xlabel("Extra share of the next 500 ms price move explained, in percentage points\n(test part, bars are 95% intervals)")
+ax.set_xlabel("Extra share of the next 500 ms move explained, percentage points\n(test part, bars are 95% intervals)")
 ax.grid(axis="x", color="0.9")
 ax.set_axisbelow(True)
+ax.set_ylabel("Forecast for")
 fig.savefig(ROOT / "figures" / "who-leads.png")
 
 fig, ax = plt.subplots(figsize=(8, 4), layout="constrained")
