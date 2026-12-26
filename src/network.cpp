@@ -281,18 +281,28 @@ struct Network::Impl {
             if (!c.lookup->found.empty()) c.addresses = c.lookup->found;
             else if (c.addresses.empty()) c.next_address = 0;
         }
-        const std::string error = c.lookup->error;
+        const std::string lookup_error = c.lookup->error;
         c.lookup.reset();
-        if (c.addresses.empty()) return end(c, "name lookup: " + error);
-        const Address& a = c.addresses[c.next_address++ % c.addresses.size()];
-        c.fd = ::socket(a.data.ss_family, SOCK_STREAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0);
-        if (c.fd < 0) return end(c, "no socket");
-        const int one = 1;
-        setsockopt(c.fd, IPPROTO_TCP, TCP_NODELAY, &one, sizeof one);
-        c.phase = Phase::connecting;
-        if (::connect(c.fd, reinterpret_cast<const sockaddr*>(&a.data), a.size) != 0 && errno != EINPROGRESS)
-            return end(c, std::string("connect: ") + std::strerror(errno));
-        watch(c);
+        if (c.addresses.empty()) return end(c, "name lookup: " + lookup_error);
+        // A name can have addresses this computer cannot reach at all, such as IPv6 without a route.
+        // Those fail at once, so go straight on to the next instead of waiting for a retry.
+        int error = 0;
+        for (std::size_t tries = 0; tries < c.addresses.size(); ++tries) {
+            const Address& a = c.addresses[c.next_address++ % c.addresses.size()];
+            c.fd = ::socket(a.data.ss_family, SOCK_STREAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0);
+            if (c.fd >= 0) {
+                const int one = 1;
+                setsockopt(c.fd, IPPROTO_TCP, TCP_NODELAY, &one, sizeof one);
+                if (::connect(c.fd, reinterpret_cast<const sockaddr*>(&a.data), a.size) == 0 || errno == EINPROGRESS) {
+                    c.phase = Phase::connecting;
+                    return watch(c);
+                }
+            }
+            error = errno;
+            if (c.fd >= 0) ::close(c.fd);
+            c.fd = -1;
+        }
+        end(c, std::string("connect: ") + std::strerror(error));
     }
 
     void connected(Connection& c) {
