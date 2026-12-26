@@ -120,4 +120,10 @@ The full recording is 1.2 GB and stays on my computer. A 45-second sample is in 
 
 [Research note](note.md) · [Plan and changes](protocol.json) · [Defects found](review.md)
 
+## License
+
+Copyright 2026 Celine Sana. The [Apache License 2.0](LICENSE) covers the original source code, tests and build scripts, subject to the exclusions below. See [NOTICE](NOTICE) for attribution.
+
+The Apache license excludes documentation, reports, figures, data and third-party material. Third-party materials remain subject to their own terms.
+
 Celine Sana
