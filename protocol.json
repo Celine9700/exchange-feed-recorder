@@ -74,5 +74,23 @@
     "optimistic_queue": "First in line. Any trade at the price fills it, and so does an opposite quote that reaches it",
     "conservative_queue": "Behind all the size shown on arrival. Only trades at the price shorten the queue, never cancellations. A trade beyond the price fills it",
     "outcomes": ["cost against the mid at the decision, fees included", "share filled while resting", "mid move against the order five seconds after each resting fill"]
-  }
+  },
+  "amendments": [
+    {
+      "written": "2026-12-26 13:25 Toronto time, while the recording was still running",
+      "what_happened": "The laptop slept during the night. The recording is one file but not one continuous session. It holds an evening stretch of about 2 h 36 min, a few broken minutes while the laptop woke and slept again, and an afternoon stretch from 18:14 UTC on 26 December. The sleeps were found from times and connection events alone (research/pauses.py).",
+      "what_had_been_seen": "After the original plan was committed, the study code was developed on the first 15 minutes of the recording and its results on those minutes were seen. They lie in the fit part under both the old and the new rule. The recorder's status line also shows current prices. No other price had been analysed, and none from after the sleep.",
+      "new_rules": {
+        "usable_time": "Time with all three venues connected and valid, after removing every sleep, stall, disconnection and clock jump of more than 1 s together with 60 s on each side. Remaining pieces under five minutes are dropped",
+        "minimum": "Four hours of usable time in total, otherwise the session is reported as too short",
+        "split": "First 60% of usable decision times in order to fit, last 40% to test, with a gap of 60 s where the cut falls inside a stretch. Each stretch starts with 60 s of history that is not scored",
+        "no_crossing": "Each stretch is loaded on its own, so no feature, outcome, bootstrap block, trade or waiting order can reach across a sleep",
+        "clock_rate": "After the sleep this computer's monotonic clock ran 1.5% fast against all three venues. Local times in each stretch are divided by the rate measured against the venues, so 500 ms means 500 ms",
+        "venue_clock": "The comparison with venue timestamps uses the venues' own times directly, moved by one constant per stretch that is the same for all venues",
+        "travel_times": "Wall time minus venue time is reported for the evening only, because wall time is stepped by about half a second every 32 s after the sleep",
+        "added_check": "The main comparison at 500 ms inside each stretch alone, split 60/40, as a description of two times of day. It is not a test"
+      },
+      "unchanged": "Features, model, penalties, primary comparison, useful gain, corrections, block length, fees, delays and simulated orders"
+    }
+  ]
 }
