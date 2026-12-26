@@ -1,0 +1,271 @@
+{
+ "machine": {
+  "cpu": "13th Gen Intel(R) Core(TM) i7-1370P",
+  "threads": 20,
+  "system": "Linux 6.18.58.1-microsoft-standard-WSL2",
+  "load_before": 0.6,
+  "load_after": 0.87
+ },
+ "messages": 208154,
+ "runs": 7,
+ "speed": {
+  "now": {
+   "per_second": {
+    "median": 569522,
+    "lowest": 555166,
+    "highest": 686764
+   },
+   "memory_kb": {
+    "median": 87364,
+    "lowest": 87196,
+    "highest": 87400
+   },
+   "ns": {
+    "all": {
+     "p50": {
+      "median": 1007,
+      "lowest": 871,
+      "highest": 1237
+     },
+     "p99": {
+      "median": 14189,
+      "lowest": 11791,
+      "highest": 17787
+     },
+     "p999": {
+      "median": 68955,
+      "lowest": 57622,
+      "highest": 86146
+     }
+    },
+    "binance": {
+     "p50": {
+      "median": 736,
+      "lowest": 637,
+      "highest": 871
+     },
+     "p99": {
+      "median": 12870,
+      "lowest": 10925,
+      "highest": 16215
+     },
+     "p999": {
+      "median": 75120,
+      "lowest": 62560,
+      "highest": 93826
+     }
+    },
+    "okx": {
+     "p50": {
+      "median": 1694,
+      "lowest": 1439,
+      "highest": 2146
+     },
+     "p99": {
+      "median": 44366,
+      "lowest": 37644,
+      "highest": 54693
+     },
+     "p999": {
+      "median": 96309,
+      "lowest": 90229,
+      "highest": 124479
+     }
+    },
+    "kraken": {
+     "p50": {
+      "median": 1817,
+      "lowest": 1475,
+      "highest": 2269
+     },
+     "p99": {
+      "median": 4025,
+      "lowest": 3107,
+      "highest": 5598
+     },
+     "p999": {
+      "median": 20993,
+      "lowest": 15154,
+      "highest": 32891
+     }
+    }
+   }
+  },
+  "before": {
+   "per_second": {
+    "median": 491069,
+    "lowest": 328234,
+    "highest": 598396
+   },
+   "memory_kb": {
+    "median": 87396,
+    "lowest": 87360,
+    "highest": 87408
+   },
+   "ns": {
+    "all": {
+     "p50": {
+      "median": 1047,
+      "lowest": 871,
+      "highest": 1089
+     },
+     "p99": {
+      "median": 13178,
+      "lowest": 11036,
+      "highest": 14619
+     },
+     "p999": {
+      "median": 63665,
+      "lowest": 53332,
+      "highest": 73933
+     }
+    },
+    "binance": {
+     "p50": {
+      "median": 669,
+      "lowest": 593,
+      "highest": 722
+     },
+     "p99": {
+      "median": 11626,
+      "lowest": 9943,
+      "highest": 12846
+     },
+     "p999": {
+      "median": 69410,
+      "lowest": 57190,
+      "highest": 75280
+     }
+    },
+    "okx": {
+     "p50": {
+      "median": 1637,
+      "lowest": 1345,
+      "highest": 1752
+     },
+     "p99": {
+      "median": 39543,
+      "lowest": 35017,
+      "highest": 45319
+     },
+     "p999": {
+      "median": 90590,
+      "lowest": 79909,
+      "highest": 108608
+     }
+    },
+    "kraken": {
+     "p50": {
+      "median": 2058,
+      "lowest": 1857,
+      "highest": 2275
+     },
+     "p99": {
+      "median": 4257,
+      "lowest": 3342,
+      "highest": 4824
+     },
+     "p999": {
+      "median": 25481,
+      "lowest": 16303,
+      "highest": 39953
+     }
+    }
+   }
+  }
+ },
+ "flood": [
+  {
+   "asked_per_second": 100000,
+   "handled_per_second": 100000,
+   "dropped": 0,
+   "ring_peak_bytes": 425088,
+   "receipt_to_book_ns": {
+    "count": 208147,
+    "p50": 1619,
+    "p90": 17563,
+    "p99": 393337,
+    "p999": 2154811,
+    "max": 3401607
+   },
+   "sustained": true
+  },
+  {
+   "asked_per_second": 200000,
+   "handled_per_second": 200000,
+   "dropped": 0,
+   "ring_peak_bytes": 517056,
+   "receipt_to_book_ns": {
+    "count": 208147,
+    "p50": 1649,
+    "p90": 52758,
+    "p99": 634422,
+    "p999": 2446381,
+    "max": 3171641
+   },
+   "sustained": true
+  },
+  {
+   "asked_per_second": 300000,
+   "handled_per_second": 300001,
+   "dropped": 0,
+   "ring_peak_bytes": 609472,
+   "receipt_to_book_ns": {
+    "count": 208147,
+    "p50": 1845,
+    "p90": 92854,
+    "p99": 763750,
+    "p999": 2898361,
+    "max": 3276312
+   },
+   "sustained": true
+  },
+  {
+   "asked_per_second": 400000,
+   "handled_per_second": 399926,
+   "dropped": 0,
+   "ring_peak_bytes": 690304,
+   "receipt_to_book_ns": {
+    "count": 208147,
+    "p50": 4785,
+    "p90": 410362,
+    "p99": 1655363,
+    "p999": 2883148,
+    "max": 3107647
+   },
+   "sustained": true
+  },
+  {
+   "asked_per_second": 500000,
+   "handled_per_second": 497887,
+   "dropped": 0,
+   "ring_peak_bytes": 1673344,
+   "receipt_to_book_ns": {
+    "count": 208147,
+    "p50": 5203798,
+    "p90": 8665743,
+    "p99": 10562798,
+    "p999": 10685285,
+    "max": 10694162
+   },
+   "sustained": true
+  },
+  {
+   "asked_per_second": 600000,
+   "handled_per_second": 529380,
+   "dropped": 0,
+   "ring_peak_bytes": 8867648,
+   "receipt_to_book_ns": {
+    "count": 208147,
+    "p50": 26436785,
+    "p90": 47715300,
+    "p99": 48031596,
+    "p999": 48131095,
+    "max": 48150021
+   },
+   "sustained": false
+  }
+ ],
+ "highest_sustained_rate_tried": 500000,
+ "seconds_taken": 20
+}
