@@ -1,0 +1,363 @@
+{
+ "recorded_monotonic_s": 17999.8,
+ "guard_s": 60,
+ "stretches_ns": [
+  [
+   304537817742,
+   9688410151906
+  ],
+  [
+   9990216288601,
+   18243453875123
+  ]
+ ],
+ "usable_s": [
+  9383.9,
+  8253.2
+ ],
+ "usable_hours": 4.899,
+ "monotonic_clock_rate": [
+  {
+   "binance": 1.000019,
+   "okx": 1.000019,
+   "kraken": 1.000019
+  },
+  {
+   "binance": 1.024284,
+   "okx": 1.024284,
+   "kraken": 1.024284
+  }
+ ],
+ "longest_silence_ms_while_connected": [
+  358.7,
+  993.2,
+  1029.4
+ ],
+ "first_ns": 303635729279,
+ "events": [
+  {
+   "why": "kraken connected",
+   "from": 303830540657,
+   "to": 303830540657,
+   "index": 3
+  },
+  {
+   "why": "okx connected",
+   "from": 303984897903,
+   "to": 303984897903,
+   "index": 7
+  },
+  {
+   "why": "binance connected",
+   "from": 304041988297,
+   "to": 304041988297,
+   "index": 8
+  },
+  {
+   "why": "wall clock jumped",
+   "from": 9748410151906,
+   "to": 9763408695787,
+   "index": 2643142,
+   "wall_before": 1798254299641432119,
+   "wall_after": 1798257566464989893,
+   "slept_s": 3251.825,
+   "silent_s": 14.999,
+   "messages_before_reconnecting": {
+    "binance": 0,
+    "okx": 0,
+    "kraken": 0
+   },
+   "old_book_stayed_on_ms": {
+    "binance": 214.8,
+    "okx": 23.6,
+    "kraken": 0.0
+   }
+  },
+  {
+   "why": "kraken disconnected",
+   "from": 9763408695787,
+   "to": 9763408695787,
+   "index": 2643142
+  },
+  {
+   "why": "okx disconnected",
+   "from": 9763432303701,
+   "to": 9763432303701,
+   "index": 2643143
+  },
+  {
+   "why": "binance disconnected",
+   "from": 9763623447928,
+   "to": 9763623447928,
+   "index": 2643144
+  },
+  {
+   "why": "kraken connected",
+   "from": 9764925919554,
+   "to": 9764925919554,
+   "index": 2643145
+  },
+  {
+   "why": "okx connected",
+   "from": 9765075827616,
+   "to": 9765075827616,
+   "index": 2643149
+  },
+  {
+   "why": "binance connected",
+   "from": 9765238058024,
+   "to": 9765238058024,
+   "index": 2643153
+  },
+  {
+   "why": "wall clock jumped",
+   "from": 9793242958905,
+   "to": 9808120166276,
+   "index": 2657815,
+   "wall_before": 1798257596299252687,
+   "wall_after": 1798257677001548415,
+   "slept_s": 65.825,
+   "silent_s": 14.877,
+   "messages_before_reconnecting": {
+    "binance": 0,
+    "okx": 0,
+    "kraken": 0
+   },
+   "old_book_stayed_on_ms": {
+    "binance": 319.4,
+    "okx": 38.8,
+    "kraken": 0.0
+   }
+  },
+  {
+   "why": "kraken disconnected",
+   "from": 9808120166276,
+   "to": 9808120166276,
+   "index": 2657815
+  },
+  {
+   "why": "okx disconnected",
+   "from": 9808158972396,
+   "to": 9808158972396,
+   "index": 2657816
+  },
+  {
+   "why": "binance disconnected",
+   "from": 9808439529139,
+   "to": 9808439529139,
+   "index": 2657817
+  },
+  {
+   "why": "kraken connected",
+   "from": 9809375463671,
+   "to": 9809375463671,
+   "index": 2657818
+  },
+  {
+   "why": "binance connected",
+   "from": 9809646412250,
+   "to": 9809646412250,
+   "index": 2657822
+  },
+  {
+   "why": "okx connected",
+   "from": 9812753425046,
+   "to": 9812753425046,
+   "index": 2661094
+  },
+  {
+   "why": "wall clock jumped",
+   "from": 9837539241566,
+   "to": 9837546240871,
+   "index": 2682538,
+   "wall_before": 1798257706420623254,
+   "wall_after": 1798257712472265538,
+   "slept_s": 6.045,
+   "silent_s": 0.007,
+   "messages_before_reconnecting": {
+    "binance": 5713,
+    "okx": 0,
+    "kraken": 1061
+   },
+   "old_book_stayed_on_ms": {
+    "binance": null,
+    "okx": null,
+    "kraken": null
+   }
+  },
+  {
+   "why": "wall clock jumped",
+   "from": 9843036878317,
+   "to": 9866963192425,
+   "index": 2689312,
+   "wall_before": 1798257717962903093,
+   "wall_after": 1798272007535635439,
+   "slept_s": 14265.646,
+   "silent_s": 23.926,
+   "messages_before_reconnecting": {
+    "binance": 0,
+    "okx": 0,
+    "kraken": 0
+   },
+   "old_book_stayed_on_ms": {
+    "binance": 0.0,
+    "okx": 343.6,
+    "kraken": 5465.3
+   }
+  },
+  {
+   "why": "binance disconnected",
+   "from": 9866963192425,
+   "to": 9866963192425,
+   "index": 2689312
+  },
+  {
+   "why": "okx disconnected",
+   "from": 9867306785392,
+   "to": 9867306785392,
+   "index": 2689313
+  },
+  {
+   "why": "binance connected",
+   "from": 9868295535078,
+   "to": 9868295535078,
+   "index": 2689314
+  },
+  {
+   "why": "okx connected",
+   "from": 9868391234860,
+   "to": 9868391234860,
+   "index": 2689319
+  },
+  {
+   "why": "kraken disconnected",
+   "from": 9872428528386,
+   "to": 9872428528386,
+   "index": 2690253
+  },
+  {
+   "why": "kraken connected",
+   "from": 9873646698244,
+   "to": 9873646698244,
+   "index": 2690439
+  },
+  {
+   "why": "wall clock jumped",
+   "from": 9880516094120,
+   "to": 9910315196121,
+   "index": 2692659,
+   "wall_before": 1798272020440655620,
+   "wall_after": 1798297199662000715,
+   "slept_s": 25149.422,
+   "silent_s": 29.799,
+   "messages_before_reconnecting": {
+    "binance": 0,
+    "okx": 0,
+    "kraken": 0
+   },
+   "old_book_stayed_on_ms": {
+    "binance": 202.8,
+    "okx": 0.2,
+    "kraken": 0.0
+   }
+  },
+  {
+   "why": "kraken disconnected",
+   "from": 9910315196121,
+   "to": 9910315196121,
+   "index": 2692659
+  },
+  {
+   "why": "okx disconnected",
+   "from": 9910315403483,
+   "to": 9910315403483,
+   "index": 2692660
+  },
+  {
+   "why": "binance disconnected",
+   "from": 9910517968373,
+   "to": 9910517968373,
+   "index": 2692661
+  },
+  {
+   "why": "kraken connected",
+   "from": 9911258282747,
+   "to": 9911258282747,
+   "index": 2692662
+  },
+  {
+   "why": "binance connected",
+   "from": 9911633129417,
+   "to": 9911633129417,
+   "index": 2692668
+  },
+  {
+   "why": "wall clock jumped",
+   "from": 9913587520409,
+   "to": 9925676199465,
+   "index": 2693724,
+   "wall_before": 1798297202934324782,
+   "wall_after": 1798308856006560278,
+   "slept_s": 11640.984,
+   "silent_s": 12.089,
+   "messages_before_reconnecting": {
+    "binance": 0,
+    "okx": 0,
+    "kraken": 0
+   },
+   "old_book_stayed_on_ms": {
+    "binance": 3033.7,
+    "okx": null,
+    "kraken": 2946.6
+   }
+  },
+  {
+   "why": "okx connected",
+   "from": 9925676199465,
+   "to": 9925676199465,
+   "index": 2693724
+  },
+  {
+   "why": "kraken disconnected",
+   "from": 9928622808766,
+   "to": 9928622808766,
+   "index": 2693776
+  },
+  {
+   "why": "binance disconnected",
+   "from": 9928709927567,
+   "to": 9928709927567,
+   "index": 2693778
+  },
+  {
+   "why": "kraken connected",
+   "from": 9929753452564,
+   "to": 9929753452564,
+   "index": 2693791
+  },
+  {
+   "why": "binance connected",
+   "from": 9930216288601,
+   "to": 9930216288601,
+   "index": 2693798
+  },
+  {
+   "why": "binance disconnected",
+   "from": 18303453875123,
+   "to": 18303453875123,
+   "index": 4218379
+  },
+  {
+   "why": "okx disconnected",
+   "from": 18303467029203,
+   "to": 18303467029203,
+   "index": 4218380
+  },
+  {
+   "why": "kraken disconnected",
+   "from": 18303467635716,
+   "to": 18303467635716,
+   "index": 4218381
+  }
+ ]
+}
