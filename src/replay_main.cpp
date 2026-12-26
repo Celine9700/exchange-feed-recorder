@@ -122,6 +122,7 @@ int verify(const std::string& path, std::ofstream* quotes, std::ofstream* trades
         if (depth && (kind == MessageKind::depth || kind == MessageKind::book_snapshot || book_gone)) {
             // Ten best levels each side: price then size, bids first, zeros where there is no level.
             std::array<std::int64_t, 45> row{h.mono_ns, h.wall_ns, h.venue_ns, venue, state.valid};
+            static std::array<std::array<std::int64_t, 45>, venue_count> last{};
             std::size_t i = 5;
             const auto add = [&row, &i](const Level& l) {
                 row[i++] = l.price;
@@ -133,7 +134,8 @@ int verify(const std::string& path, std::ofstream* quotes, std::ofstream* trades
                 i = 25;
                 state.book.asks.each(add);
             }
-            depth->write(reinterpret_cast<const char*>(row.data()), sizeof row);
+            if (!std::equal(row.begin() + 4, row.end(), last[v].begin() + 4)) depth->write(reinterpret_cast<const char*>(row.data()), sizeof row);
+            last[v] = row;
         }
     }
     std::printf(R"({"records":%llu,"seconds":%.3f,"checkpoints":%llu,"checkpoint_mismatches":%llu,"intervals":%llu,"interval_mismatches":%llu,"damaged_places":%llu,"skipped_bytes":%llu,"cut_tail":%s,"dropped":%llu,"venues":{)",
@@ -273,6 +275,22 @@ int flood(const std::string& path, std::size_t limit, double rate) {
     return 0;
 }
 
+// Copies the first `seconds` of a recording, for a small sample.
+int cut(const std::string& from, const std::string& to, double seconds) {
+    Reader in(from);
+    Writer out(to, in.description());
+    Header h;
+    std::string_view payload;
+    std::int64_t begin = 0;
+    while (in.next(h, payload) == ReadStatus::record) {
+        if (!begin) begin = h.mono_ns;
+        if (static_cast<double>(h.mono_ns - begin) > seconds * 1e9) break;
+        out.write(h, payload);
+    }
+    out.flush();
+    return 0;
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -283,6 +301,7 @@ int main(int argc, char** argv) {
         if (mode == "stats") return stats(argv[2]);
         if (mode == "speed") return speed(argv[2], count(3, 500'000));
         if (mode == "flood" && argc > 3) return flood(argv[2], count(4, 500'000), std::stod(argv[3]));
+        if (mode == "cut" && argc == 5) return cut(argv[2], argv[3], std::stod(argv[4]));
         if (mode == "export" && argc == 4) {
             const std::string folder = argv[3];
             std::ofstream quotes(folder + "/quotes.bin", std::ios::binary), trades(folder + "/trades.bin", std::ios::binary),
@@ -296,7 +315,8 @@ int main(int argc, char** argv) {
                      "replay stats  <recording>                    delays and gaps measured live\n"
                      "replay speed  <recording> [messages]         processing time per message\n"
                      "replay flood  <recording> <per second> [n]   push messages through the ring at a fixed rate\n"
-                     "replay export <recording> <folder>           quotes, trades and depth for the research scripts\n");
+                     "replay export <recording> <folder>           quotes, trades and depth for the research scripts\n"
+                     "replay cut    <recording> <output> <seconds> copy the beginning\n");
         return 2;
     } catch (const std::exception& e) {
         std::fprintf(stderr, "error: %s\n", e.what());
