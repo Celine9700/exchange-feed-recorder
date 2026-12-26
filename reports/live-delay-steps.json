@@ -1,0 +1,17 @@
+{
+ "how": "Two live runs of 60 s with extra timers in a temporary copy of the program, 25 December 2026, while the main session was recording. Microseconds since epoll reported the bytes, except the last row, which is the processing step alone.",
+ "sleeping_book_thread": {
+  "messages": 20469,
+  "read_and_decrypted_us": {"p50": 44.3, "p90": 92.5, "p99": 173.6},
+  "placed_in_the_queue_us": {"p50": 75.5, "p90": 153.9, "p99": 276.7},
+  "picked_up_by_the_book_thread_us": {"p50": 171.5, "p90": 315.6, "p99": 522.3},
+  "book_update_alone_us": {"p50": 2.2, "p90": 15.0, "p99": 60.7}
+ },
+ "busy_polling_book_thread": {
+  "messages": 14433,
+  "read_and_decrypted_us": {"p50": 58.0, "p90": 114.8, "p99": 226.6},
+  "placed_in_the_queue_us": {"p50": 75.0, "p90": 170.4, "p99": 333.3},
+  "picked_up_by_the_book_thread_us": {"p50": 85.7, "p90": 213.8, "p99": 2454.0},
+  "book_update_alone_us": {"p50": 2.1, "p90": 17.1, "p99": 61.4}
+ }
+}
