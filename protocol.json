@@ -1,0 +1,78 @@
+{
+  "written": "2026-12-25, while the session was still being recorded and before any price in it was analysed",
+  "question": "Does one venue's bitcoin price help forecast another's next move, using only quotes this computer had already received?",
+  "data": {
+    "instruments": {"binance": "BTCUSDT spot", "okx": "BTC-USDT spot", "kraken": "BTC/USDT spot"},
+    "session": "One continuous recording started at 00:27 UTC on 26 December 2026, planned for five hours",
+    "minimum": "At least four hours with all three venues connected, otherwise the session is reported as too short",
+    "quotes": {"binance": "bookTicker", "okx": "bbo-tbt", "kraken": "top of the 100-level book"},
+    "clock": "Local monotonic receipt time, except where another clock is named"
+  },
+  "split": {
+    "start": "First moment all three quotes are valid, plus 60 s so every feature has its history",
+    "fit": "First 60% of the session by time",
+    "test": "Last 40%, after a gap of 60 s",
+    "rule": "The test part is analysed once"
+  },
+  "decisions": {
+    "every_ms": 100,
+    "exclude": "Any time when a quote used as input or outcome is invalid"
+  },
+  "target": {
+    "move": "Change in the venue's mid price from the decision to the horizon, in basis points",
+    "horizons_ms": [100, 500, 1000]
+  },
+  "features": {
+    "each_venue": [
+      "size imbalance at the best prices", "size-weighted mid minus mid", "spread",
+      "size imbalance over ten levels", "mid move over the past 100, 500, 1000 and 5000 ms",
+      "signed square root of net taker volume over the past 1000 ms"
+    ],
+    "added_for_another_venue": "Its own list above, and its mid minus the target's mid less the average of that gap over the past 60 s",
+    "scaling": "Mean and deviation from the fit part, clipped at five deviations"
+  },
+  "model": {
+    "name": "ridge regression",
+    "penalties": [1, 10, 100, 1000, 10000, 100000],
+    "choice": "Lowest error on the last fifth of the fit part, then refitted on all of it. Chosen separately for each model"
+  },
+  "primary": {
+    "comparison": "Same-venue features against same-venue plus both other venues, 500 ms, for each of the three target venues",
+    "measure": "Fall in mean squared error divided by the mean squared move in the test part (gain in R squared)",
+    "useful": "A gain of at least 0.01",
+    "test": "One-sided, Holm correction over the three venues at 5%"
+  },
+  "secondary": [
+    "Each other venue added alone, six ordered pairs at 500 ms, Holm over six. This is what says who leads whom",
+    "The 100 ms and 1000 ms horizons",
+    "Decisions kept only when all three quotes changed in the past 1000 ms",
+    "The other venues' data delayed by a further 5, 20 and 100 ms",
+    "Receipt clock against venue timestamps, both on the depth channels because Binance's quote channel carries no time"
+  ],
+  "uncertainty": {"method": "bootstrap of whole blocks of time on paired differences", "block_s": 300, "draws": 10000, "seed": 20261226, "interval": "95%"},
+  "trading": {
+    "label": "simulated, no order was ever sent",
+    "size_btc": 0.01,
+    "rule": "Follow the model with all venues at 1000 ms when its forecast is larger than the cost named below. One position at a time",
+    "costs": ["both taker fees plus the current spread", "the current spread alone, a diagnostic that ignores fees"],
+    "delay_ms": [5, 20, 50, 100],
+    "main_delay_ms": 50,
+    "execution": "Enter at the opposite best price shown after the delay, for no more than the size shown there. Leave the horizon later through the displayed levels",
+    "fees_bp": {
+      "binance": {"maker": 10, "taker": 10, "source": "binance.com/en/fee/trading, regular user, read 25 December 2026"},
+      "okx": {"maker": 8, "taker": 10, "source": "OKX notice on pair groups, regular tier, group 1, read 25 December 2026. BTC-USDT in group 1 is assumed"},
+      "kraken": {"maker": 40, "taker": 80, "source": "Kraken blog, tier 1 from 9 July 2026, read 25 December 2026"}
+    }
+  },
+  "waiting_orders": {
+    "label": "simulated, no order was ever sent",
+    "sample": "Test part, one 0.01 BTC order every 30 s on each venue, buying and selling in turn",
+    "immediate": "Cross the displayed levels after one delay",
+    "resting": "Join the best price on the order's own side after one delay. At the deadline send a cancel, which works one delay later, then cross with what is left two delays after that",
+    "one_way_delay_ms": 50,
+    "deadline_s": [5, 30],
+    "optimistic_queue": "First in line. Any trade at the price fills it, and so does an opposite quote that reaches it",
+    "conservative_queue": "Behind all the size shown on arrival. Only trades at the price shorten the queue, never cancellations. A trade beyond the price fills it",
+    "outcomes": ["cost against the mid at the decision, fees included", "share filled while resting", "mid move against the order five seconds after each resting fill"]
+  }
+}
