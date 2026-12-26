@@ -1,4 +1,4 @@
-"""python research/study.py <fit|test> <export folder> [report]: the study fixed in protocol.json."""
+"""python research/study.py <fit|test> <export folder> <pauses.json> [report]: the study in protocol.json."""
 import json
 import os
 import sys
@@ -17,12 +17,35 @@ BLOCK = PLAN["uncertainty"]["block_s"] * S
 USEFUL = 0.01  # the gain the protocol calls useful
 
 
-def split(venues):
-    """Fit and test times, from the first moment all three quotes are valid."""
-    begin = max(v.t[np.argmax(v.valid)] for v in venues) + 60 * S
-    end = min(v.t[-1] for v in venues)
-    cut = begin + int(0.6 * (end - begin))
-    return np.arange(begin, cut, STEP), np.arange(cut + 60 * S, end - 2 * S, STEP)
+def decisions(stretch):
+    """Every decision time of one stretch: a minute of history before the first, two seconds after the last."""
+    return np.arange(stretch.offset + 60 * S, stretch.offset + stretch.length - 2 * S, STEP)
+
+
+def split(stretches, share=0.6):
+    """Decision times to fit and to score, one array of each per stretch. The cut falls at `share` of
+    all decisions in order, and scoring starts a minute after it."""
+    times = [decisions(s) for s in stretches]
+    cut = int(share * sum(len(t) for t in times))
+    fit, score = [], []
+    for t in times:
+        k = min(max(cut, 0), len(t))
+        fit.append(t[:k])
+        score.append(t[k + (60 * S // STEP if 0 < k < len(t) else 0):])
+        cut -= len(t)
+    return fit, score
+
+
+def inner(fit):
+    """Splits the fit part again, 80/20, to try things out without touching the test part."""
+    cut = int(0.8 * sum(len(t) for t in fit))
+    first, second = [], []
+    for t in fit:
+        k = min(max(cut, 0), len(t))
+        first.append(t[:k])
+        second.append(t[k + (60 * S // STEP if 0 < k < len(t) else 0):])
+        cut -= len(t)
+    return first, second
 
 
 def gap(venues, target, other, times, delay):
@@ -97,25 +120,27 @@ def holm(results):
         r["p_holm"] = worst
 
 
-def compare(venues, fit_t, test_t, target, others, horizon, delay=0, keep=None, keep_models=None):
-    """Error with the venue's own features against error with the other venues added. Without test
-    times it scores the last fifth of the fit part, with models that never saw it."""
-    if test_t is None:
-        cut = int(0.8 * len(fit_t))
-        fit_t, test_t = fit_t[:cut], fit_t[cut + 600:]
-    own = len(venues[target].features(fit_t[:1])[0])
+def compare(stretches, fit, score, target, others, horizon, delay=0, keep=None, keep_models=None):
+    """Error with the venue's own features against error with the other venues added."""
+    own = 9
     parts = []
-    for times in (fit_t, test_t):
-        x, y = inputs(venues, target, others, times, delay), outcome(venues[target], times, horizon)
-        good = np.isfinite(x).all(1) & np.isfinite(y)
-        if keep:
-            good &= keep(times)
-        parts.append((x[good], y[good], times[good], len(times)))
+    for pieces in (fit, score):
+        x, y, when, asked = [], [], [], 0
+        for stretch, times in zip(stretches, pieces):
+            if len(times) == 0:
+                continue
+            a, b = inputs(stretch.venues, target, others, times, delay), outcome(stretch.venues[target], times, horizon)
+            good = np.isfinite(a).all(1) & np.isfinite(b)
+            if keep:
+                good &= keep(stretch.venues, times)
+            asked += len(times)
+            x.append(a[good]), y.append(b[good]), when.append(times[good])
+        parts.append((np.vstack(x), np.concatenate(y), np.concatenate(when), asked))
     (x, y, _, _), (u, w, t, asked) = parts
     same, more = Ridge(x[:, :own], y), Ridge(x, y)
     error_same, error_more = (w - same.predict(u[:, :own])) ** 2, (w - more.predict(u)) ** 2
     total = float((w**2).sum())
-    result = {"target": VENUES[target], "added": [VENUES[o] for o in others], "horizon_ms": horizon, "delay_ms": delay,
+    result = {"target": VENUES[target], "added": [VENUES[o] for o in others], "horizon_ms": horizon, "delay_ms": delay // MS,
               "fit_rows": len(y), "test_rows": len(w), "test_excluded": asked - len(w), "moved_share": round(float(np.mean(w != 0)), 4),
               "r2_same": 1 - float(error_same.sum()) / total, "r2_more": 1 - float(error_more.sum()) / total,
               "penalties": [same.penalty, more.penalty], **bootstrap(t, error_same - error_more, w**2)}
@@ -124,73 +149,77 @@ def compare(venues, fit_t, test_t, target, others, horizon, delay=0, keep=None, 
     return result
 
 
-def lead_curve(venues, first, other, begin, end):
+def lead_curve(stretches, score, first, other):
     """Correlation between one venue's 100 ms moves and the other's 100 ms moves some time later."""
-    step = 10 * MS
-    grid = np.arange(begin, end, step)
-    moves = []
-    for v in (first, other):
-        mid = np.log(venues[v].mid_at(grid))
-        move = mid[10:] - mid[:-10]
-        moves.append(np.nan_to_num(move - np.nanmean(move)))
-    a, b = moves
     lags = np.arange(-60, 61)
+    moves = [[], []]
+    for stretch, times in zip(stretches, score):
+        if len(times) == 0:
+            continue
+        grid = np.arange(times[0], times[-1], 10 * MS)
+        for k, v in enumerate((first, other)):
+            mid = np.log(stretch.venues[v].mid_at(grid))
+            move = mid[10:] - mid[:-10]
+            moves[k] += [np.nan_to_num(move - np.nanmean(move)), np.zeros(len(lags))]  # zeros keep stretches apart
+    a, b = (np.concatenate(m) for m in moves)
     values = [float(np.mean(a[max(0, -k):len(a) - max(0, k)] * b[max(0, k):len(b) - max(0, -k)])) for k in lags]
     values = np.array(values) / (a.std() * b.std())
     return {"lag_ms": (lags * 10).tolist(), "correlation": np.round(values, 5).tolist(), "peak_ms": int(lags[np.argmax(values)] * 10)}
 
 
-def study(folder, testing):
-    venues = load(folder)
-    fit_t, test_t = split(venues)
+def fresh(venues, times):
+    return np.all([times - v.t[np.maximum(v.at(times), 0)] <= S for v in venues], axis=0)
+
+
+def study(folder, pauses, testing):
+    stretches = load(folder, pauses)
+    fit, score = split(stretches)
     if not testing:
-        test_t = None
+        fit, score = inner(fit)
     others = {v: [o for o in range(3) if o != v] for v in range(3)}
     models = {}
 
     def run(**extra):
-        data = extra.pop("data", venues)
-        return [compare(data, fit_t, test_t, v, others[v], h, **extra) for h in extra.pop("horizons", HORIZONS) for v in range(3)]
+        return [compare(stretches, fit, score, v, others[v], h, **extra) for h in HORIZONS for v in range(3)]
 
-    report = {"part": "test" if testing else "last fifth of the fit part",
-              "session_hours": round((min(v.t[-1] for v in venues) - max(v.t[0] for v in venues)) / S / 3600, 3),
-              "hours": {"fit": round(len(fit_t) * STEP / S / 3600, 3), "scored": round((len(test_t) if testing else len(fit_t) // 5) * STEP / S / 3600, 3)}}
+    def hours(pieces):
+        return [round(len(t) * STEP / S / 3600, 3) for t in pieces]
+
+    report = {"part": "test" if testing else "last fifth of the fit part", "usable_hours": pauses["usable_hours"],
+              "long_enough": pauses["usable_hours"] >= 4, "hours_in_each_stretch": {"fit": hours(fit), "scored": hours(score)}}
     report["main"] = run(keep_models=models)
     primary = [r for r in report["main"] if r["horizon_ms"] == 500]
     holm(primary)
     for r in primary:
         r["useful"] = r["value"] >= USEFUL and r["p_holm"] < 0.05
-    report["pairs"] = [compare(venues, fit_t, test_t, v, [o], 500) for v in range(3) for o in others[v]]
+    report["pairs"] = [compare(stretches, fit, score, v, [o], 500) for v in range(3) for o in others[v]]
     holm(report["pairs"])
-
-    def fresh(times):
-        return np.all([times - v.t[np.maximum(v.at(times), 0)] <= S for v in venues], axis=0)
-
     report["fresh_quotes_only"] = run(keep=fresh)
     report["delayed"] = [r for d in (5, 20, 100) for r in run(delay=d * MS)]
-    for r in report["delayed"]:
-        r["delay_ms"] //= MS
-    scored = test_t if testing else fit_t[int(0.8 * len(fit_t)) + 600:]
     report["clocks"], report["lead_curves"] = {}, {}
+    pairs = ((0, 1), (0, 2), (1, 2))
     for clock in ("receipt", "venue"):
-        other_clock = load(folder, clock, "depth")
-        report["clocks"][clock] = [compare(other_clock, fit_t, test_t, v, [o], 500) for v in range(3) for o in others[v]]
-        report["lead_curves"][clock] = {f"{VENUES[a]} then {VENUES[b]}": lead_curve(other_clock, a, b, scored[0], scored[-1]) for a, b in ((0, 1), (0, 2), (1, 2))}
-        del other_clock
-    report["lead_curves"]["receipt, quote channels"] = {f"{VENUES[a]} then {VENUES[b]}": lead_curve(venues, a, b, scored[0], scored[-1]) for a, b in ((0, 1), (0, 2), (1, 2))}
-    report["wall_minus_venue_ms"] = transit(folder)
-    report["trading"] = follow_forecast(venues, scored, models, lambda v, t: inputs(venues, v, others[v], t), PLAN, bootstrap)
-    report["waiting_orders"] = waiting_orders(venues, scored, PLAN, bootstrap)
+        timed = load(folder, pauses, clock, "depth")
+        report["clocks"][clock] = [compare(timed, fit, score, v, [o], 500) for v in range(3) for o in others[v]]
+        report["lead_curves"][clock] = {f"{VENUES[a]} then {VENUES[b]}": lead_curve(timed, score, a, b) for a, b in pairs}
+        del timed
+    report["lead_curves"]["receipt, quote channels"] = {f"{VENUES[a]} then {VENUES[b]}": lead_curve(stretches, score, a, b) for a, b in pairs}
+    report["wall_minus_venue_ms"] = transit(folder, pauses)
+    if testing:
+        report["each_stretch_alone"] = [[compare([s], *split([s]), v, others[v], 500) for v in range(3)] for s in stretches]
+    parts = [(s.venues, t) for s, t in zip(stretches, score) if len(t)]
+    report["trading"] = follow_forecast(parts, models, lambda venues, v, t: inputs(venues, v, others[v], t), PLAN, bootstrap)
+    report["waiting_orders"] = waiting_orders(parts, PLAN, bootstrap)
     return report
 
 
 if __name__ == "__main__":
-    mode, folder = sys.argv[1], sys.argv[2]
+    mode, folder, pauses = sys.argv[1], sys.argv[2], json.loads(Path(sys.argv[3]).read_text())
     assert mode in ("fit", "test")
-    path = Path(sys.argv[3]) if len(sys.argv) > 3 else ROOT / "reports" / f"{mode}.json"
+    path = Path(sys.argv[4]) if len(sys.argv) > 4 else ROOT / "reports" / f"{mode}.json"
     if mode == "test" and path.exists():
         sys.exit(f"{path} exists. The test part is analysed once.")
-    result = study(folder, mode == "test")
+    result = study(folder, pauses, mode == "test")
     path.parent.mkdir(exist_ok=True)
     part = path.with_suffix(".part")
     part.write_text(json.dumps(result, indent=1) + "\n", encoding="utf-8", newline="\n")

@@ -8,7 +8,8 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "research"))
 
 import study
-from market import MS, S, Venue
+import pauses
+from market import MS, S, Stretch, Venue, load
 from reference_book import compare as compare_books
 from trading import follow_forecast, rest, waiting_orders, walk
 
@@ -128,10 +129,10 @@ def test_a_planted_lead_is_found_and_noise_is_not():
                    (lead.trade_t, lead.trade_price, lead.trade_size, lead.buyer_took), (lead.depth_t, lead.levels))
     venues = [follow, lead, noise]
     times = np.arange(70 * S, 1400 * S, 100 * MS)
-    fit, test = times[:8000], times[8600:]
-    assert study.compare(venues, fit, test, 0, [1], 100)["value"] > 0.3
-    assert abs(study.compare(venues, fit, test, 0, [2], 100)["value"]) < 0.02
-    assert study.lead_curve(venues, 1, 0, times[0], times[-1])["peak_ms"] == 200
+    whole, fit, test = [Stretch(venues, 1500 * S)], [times[:8000]], [times[8600:]]
+    assert study.compare(whole, fit, test, 0, [1], 100)["value"] > 0.3
+    assert abs(study.compare(whole, fit, test, 0, [2], 100)["value"]) < 0.02
+    assert study.lead_curve(whole, [times], 1, 0)["peak_ms"] == 200
 
 
 def still(bid=(100.0, 2.0), ask=(101.0, 1.0), trades=(), quotes=()):
@@ -183,7 +184,7 @@ def test_resting_order_when_the_price_moves():
 def test_costs_add_up_by_hand():
     plan = {**study.PLAN, "trading": {**study.PLAN["trading"], "size_btc": 1.0, "fees_bp": {n: {"maker": 10, "taker": 20} for n in ("binance", "okx", "kraken")}}}
     v = still(bid=(100.0, 2.0), ask=(101.0, 1.0))
-    rows = waiting_orders([v] * 3, np.array([0, 90 * S]), plan, study.bootstrap)
+    rows = waiting_orders([([v] * 3, np.array([0, 90 * S]))], plan, study.bootstrap)
     # Nothing trades, so both ways cross at 101 or 100 around a mid of 100.5.
     buy = 1e4 * (101 / 100.5 - 1) + 20 * 101 / 100.5
     assert rows[0]["orders"] == 1 and rows[0]["filled_resting"] == 0
@@ -193,7 +194,7 @@ def test_costs_add_up_by_hand():
     class Up:
         def predict(self, x):
             return np.full(len(x), 1e6)
-    trades = follow_forecast([v] * 3, np.array([S]), {(k, 1000): Up() for k in range(3)}, lambda k, t: np.zeros((len(t), 1)), plan, study.bootstrap)
+    trades = follow_forecast([([v] * 3, np.array([S, 9 * S]))], {(k, 1000): Up() for k in range(3)}, lambda venues, k, t: np.zeros((len(t), 1)), plan, study.bootstrap)
     assert trades[0]["trades"] == 1
     assert trades[0]["before_fees_bp"]["value"] == pytest.approx(1e4 * (100 / 101 - 1))
     assert trades[0]["after_fees_bp"]["value"] == pytest.approx(1e4 * (100 / 101 - 1) - 40)
@@ -208,7 +209,63 @@ def test_bootstrap_and_correction():
     assert [round(r["p_holm"], 6) for r in results] == [0.03, 0.06, 0.06]
 
 
-def test_split_keeps_a_gap(market):
-    fit, test = study.split(market)
-    assert test[0] - fit[-1] >= 60 * S
-    assert fit[0] >= 60 * S and test[-1] <= min(v.t[-1] for v in market) - 2 * S
+def test_split_over_two_stretches():
+    stretches = [Stretch(None, 1000 * S, 0), Stretch(None, 800 * S, 1)]
+    everything = np.concatenate([study.decisions(s) for s in stretches])
+    fit, score = study.split(stretches)
+    assert len(np.concatenate(fit)) == int(0.6 * len(everything))
+    assert len(fit[1]) and len(score[0]) == 0 and score[1][0] - fit[1][-1] > 60 * S
+    fit, score = study.split(stretches, 0.3)  # the cut is now inside the first stretch
+    assert len(fit[1]) == 0 and score[0][0] - fit[0][-1] > 60 * S and len(score[1]) == len(study.decisions(stretches[1]))
+    for s, t in zip(stretches, score):
+        assert t[-1] + 2 * S <= s.offset + s.length + S
+    first, second = study.inner(study.split(stretches)[0])
+    assert max(np.concatenate(second)) <= max(np.concatenate(study.split(stretches)[0]))
+
+
+def test_blocks_never_mix_two_stretches():
+    times = np.concatenate([np.arange(0, 600 * S, S), np.arange(0, 600 * S, S) + 1_000_000 * S + 7 * S])
+    result = study.bootstrap(times, np.ones(1200))
+    assert result["blocks"] == 5  # two in the first, and three in the second because it starts in the middle of one
+
+
+def message(mono, wall, venue=0, index=0, kind=1, venue_time=0):
+    return kind, venue, index, int(mono * S), int(wall * S), int(venue_time * S), 0, b""
+
+
+def test_sleep_is_found_and_cut_out():
+    """Awake for 1000 s, asleep for an hour, awake for another 1000 s. Then a pause no clock here showed."""
+    base, rows = 1_800_000_000, []
+    for k in range(4 * 2500):
+        mono = 50 + k / 4
+        wall = base + mono + (3600 if mono >= 1050 else 0)
+        hidden = 5 if mono >= 2050 else 0
+        rows.append(message(mono, wall, k % 3, k, venue_time=wall - 0.05 + hidden))
+        if k == 4000:
+            rows += [message(mono, wall, v, k, kind) for v in range(3) for kind in (5, 4)]
+    events, _, first, end, _ = pauses.find(rows)
+    assert [e["slept_s"] for e in events if "slept_s" in e] == [3600.0]
+    assert sum("time jumped against ours" in e["why"] for e in events) == 4  # three later, and one old message right after the sleep
+    left = pauses.stretches(events, first, end, first)
+    assert [[round(x / S) for x in s] for s in left] == [[50, 990], [1110, 1990], [2110, 2550]]
+    rate = pauses.clock_rate(rows, left)
+    assert all(r == pytest.approx(1, abs=1e-6) for piece in rate for r in piece.values())
+
+
+def test_nothing_is_read_across_a_sleep(tmp_path):
+    """Two stretches in one export. Prices before the sleep must not reach the second one."""
+    rng, rows, depth = np.random.default_rng(0), [], []
+    for k in range(6000):
+        t, v = k * 100 * MS, k % 3
+        price = (50_000 if t < 300 * S else 90_000) * 10**8 + int(rng.integers(0, 50)) * 10**7
+        rows.append([t, t + 7, t * 2, v, 1, price, 10**8, price + 10**7, 10**8])
+        depth.append([t, t + 7, t * 2, v, 1] + [price, 10**8] * 10 + [price + 10**7, 10**8] * 10)
+    np.array(rows).tofile(tmp_path / "quotes.bin"), np.array(depth).tofile(tmp_path / "depth.bin")
+    np.array([[r[0], r[1], r[2], r[3], r[5], 10**6, 1, 1] for r in rows]).tofile(tmp_path / "trades.bin")
+    found = {"stretches_ns": [[0, 300 * S], [300 * S, 600 * S]], "monotonic_clock_rate": [{"binance": 1.0}, {"binance": 2.0}]}
+    first, second = load(tmp_path, found)
+    assert max(v.bid.max() for v in first.venues) < 60_000 < 80_000 < min(v.bid.min() for v in second.venues)
+    assert second.length == 150 * S  # its clock ran twice too fast
+    assert np.isnan(second.venues[0].mid_at(np.array([second.offset - 1]))).all()
+    early = study.inputs(second.venues, 0, [1, 2], np.arange(second.offset, second.offset + 3 * S, 100 * MS))
+    assert np.isnan(early).any(1).all()  # five seconds of history do not exist yet, and none is borrowed

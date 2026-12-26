@@ -26,37 +26,42 @@ def walk(venue, when, buy, size):
     return paid / size if left <= 1e-12 else None
 
 
-def follow_forecast(venues, times, models, make_inputs, plan, bootstrap):
+def follow_forecast(parts, models, make_inputs, plan, bootstrap):
+    """`parts` holds (venues, decision times) for each unbroken stretch."""
     rules, horizon = plan["trading"], 1000
     out = []
-    for v, venue in enumerate(venues):
-        fee = rules["fees_bp"][VENUES[v]]["taker"]
-        x = make_inputs(v, times)
-        good = np.isfinite(x).all(1)
-        forecast = np.full(len(times), np.nan)
-        forecast[good] = models[(v, horizon)].predict(x[good])
-        i = venue.at(times)
-        spread = 1e4 * (venue.ask[i] - venue.bid[i]) / venue.mid[i]
-        for cost, limit in (("fees and spread", 2 * fee + spread), ("spread only", spread)):
-            wanted = np.flatnonzero(np.abs(np.nan_to_num(forecast)) > limit)
+    for v, name in enumerate(VENUES):
+        fee = rules["fees_bp"][name]["taker"]
+        ready = []
+        for venues, times in parts:
+            venue, x = venues[v], make_inputs(venues, v, times)
+            good = np.isfinite(x).all(1)
+            forecast = np.zeros(len(times))
+            forecast[good] = models[(v, horizon)].predict(x[good])
+            i = venue.at(times)
+            ready.append((venue, times, forecast, 1e4 * (venue.ask[i] - venue.bid[i]) / venue.mid[i]))
+        largest = max(float(np.abs(r[2]).max()) for r in ready)
+        for cost, fees in (("fees and spread", 2 * fee), ("spread only", 0)):
             for delay in rules["delay_ms"]:
-                free_at, trades = 0, []
-                for k in wanted:
-                    if times[k] < free_at:
-                        continue
-                    buy, enter = forecast[k] > 0, times[k] + delay * MS
-                    j = int(venue.at(enter))
-                    if not venue.valid[j]:
-                        continue
-                    price, shown = (venue.ask[j], venue.ask_size[j]) if buy else (venue.bid[j], venue.bid_size[j])
-                    size = min(rules["size_btc"], shown)
-                    leave = enter + horizon * MS
-                    back = walk(venue, leave, not buy, size)
-                    if back is None:
-                        continue
-                    free_at = leave
-                    trades.append((times[k], 1e4 * (back / price - 1) * (1 if buy else -1), size))
-                row = {"venue": VENUES[v], "threshold": cost, "delay_ms": delay, "trades": len(trades), "largest_forecast_bp": round(float(np.nanmax(np.abs(forecast))), 3)}
+                trades = []
+                for venue, times, forecast, spread in ready:
+                    free_at = 0
+                    for k in np.flatnonzero(np.abs(forecast) > fees + spread):
+                        if times[k] < free_at or times[k] > times[-1] - 2 * S:
+                            continue
+                        buy, enter = forecast[k] > 0, times[k] + delay * MS
+                        j = int(venue.at(enter))
+                        if not venue.valid[j]:
+                            continue
+                        price, shown = (venue.ask[j], venue.ask_size[j]) if buy else (venue.bid[j], venue.bid_size[j])
+                        size = min(rules["size_btc"], shown)
+                        leave = enter + horizon * MS
+                        back = walk(venue, leave, not buy, size)
+                        if back is None:
+                            continue
+                        free_at = leave
+                        trades.append((times[k], 1e4 * (back / price - 1) * (1 if buy else -1), size))
+                row = {"venue": name, "threshold": cost, "delay_ms": delay, "trades": len(trades), "largest_forecast_bp": round(largest, 3)}
                 if trades:
                     t, gain, size = (np.array(c) for c in zip(*trades))
                     row |= {"before_fees_bp": bootstrap(t, gain), "after_fees_bp": bootstrap(t, gain - 2 * fee), "average_size_btc": float(size.mean())}
@@ -113,17 +118,18 @@ def rest(venue, start, deadline, buy, size, delay, optimistic):
     return fills, left if left > 1e-12 else 0.0
 
 
-def waiting_orders(venues, times, plan, bootstrap):
+def waiting_orders(parts, plan, bootstrap):
     rules = plan["waiting_orders"]
     size, delay = plan["trading"]["size_btc"], rules["one_way_delay_ms"] * MS
-    starts = np.arange(times[0], times[-1] - 60 * S, 30 * S)
+    orders = [(venues, start) for venues, times in parts for start in np.arange(times[0], times[-1] - 60 * S, 30 * S)]
     out = []
-    for v, venue in enumerate(venues):
+    for v in range(3):
         fee = plan["trading"]["fees_bp"][VENUES[v]]
         for deadline in rules["deadline_s"]:
             for queue in ("optimistic", "conservative"):
                 rows, moves, skipped = [], [], 0
-                for n, start in enumerate(starts):
+                for n, (venues, start) in enumerate(orders):
+                    venue = venues[v]
                     buy, sign = n % 2 == 0, 1 if n % 2 == 0 else -1
                     mid = float(venue.mid_at(np.array([start]))[0])
                     now = walk(venue, start + delay, buy, size)

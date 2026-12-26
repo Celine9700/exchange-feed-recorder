@@ -382,6 +382,20 @@ void file_format() {
     std::filesystem::remove(path);
 }
 
+// Clock readings around the sleeps in the recording of 25 and 26 December 2026, in milliseconds.
+void sleeping() {
+    constexpr std::int64_t ms = 1'000'000;
+    SleepWatch w;
+    CHECK(!w.slept(1000 * ms, 500'000 * ms));
+    CHECK(!w.slept(1020 * ms, 500'020 * ms));
+    CHECK(w.slept(1027 * ms, 506'072 * ms));             // six seconds passed while our clock counted seven ms
+    CHECK(!w.slept(1047 * ms, 506'092 * ms));            // reported once
+    CHECK(w.slept(1067 * ms, 506'112 * ms + 14'265'646 * ms));
+    CHECK(!w.slept(1087 * ms, 506'132 * ms + 14'265'166 * ms));  // small corrections of wall time are normal
+    CHECK(w.slept(2100 * ms, 507'145 * ms + 14'265'166 * ms));   // this thread stood still for over a second
+    CHECK(w.slept(2120 * ms, 0));                         // wall time set back
+}
+
 // A ring too small for the traffic: every loss must be counted, told to the builder, and turn the book off.
 void overload() {
     Ring ring(4096);
@@ -444,6 +458,7 @@ int main() {
     websocket();
     ring_threads();
     file_format();
+    sleeping();
     overload();
     return finish("unit tests");
 }

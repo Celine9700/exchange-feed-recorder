@@ -139,7 +139,7 @@ struct Outcome {
     std::uint64_t connects;
 };
 
-Outcome client(const std::string& port, const std::string& trusted, std::int64_t run_ms, std::int64_t idle_ms = 0, const char* host = "localhost") {
+Outcome client(const std::string& port, const std::string& trusted, std::int64_t run_ms, std::int64_t idle_ms = 0, const char* host = "localhost", std::function<std::int64_t()> wall = wall_now) {
     FeedConfig f;
     f.venue = Venue::okx;
     f.host = host;
@@ -151,6 +151,7 @@ Outcome client(const std::string& port, const std::string& trusted, std::int64_t
     c.feeds = {f};
     c.ca_file = trusted;
     c.first_backoff_ns = 20'000'000;
+    c.wall_clock = std::move(wall);
     if (idle_ms) {
         c.idle_ping_ns = idle_ms * 1'000'000;
         c.idle_close_ns = 3 * idle_ms * 1'000'000;
@@ -230,6 +231,24 @@ int main() {
         const Outcome o = client(s.port, folder + "/good.pem", 900, 150);
         CHECK(heard == "1:ping");
         CHECK(has(o.text, "[down nothing received for too long]"));
+    }
+    {
+        // Wall time jumps an hour while bytes wait to be read. They must not reach the books.
+        std::atomic<std::int64_t> slept{0};
+        Server s(good, [&slept](SSL* c, int visit) {
+            receive(c), receive(c);
+            send(c, visit ? "\x81\x05" "fresh"s : "\x81\x03" "old"s);
+            if (visit == 0) {
+                std::this_thread::sleep_for(std::chrono::milliseconds(100));
+                slept = 3'600'000'000'000;
+                send(c, "\x81\x05" "stale"s);
+            }
+            receive(c);
+        });
+        const Outcome o = client(s.port, folder + "/good.pem", 700, 0, "localhost", [&slept] { return wall_now() + slept; });
+        CHECK(has(o.text, "[up]old;[down this computer slept or stood still][up]fresh;"));
+        CHECK(!has(o.text, "stale"));
+        CHECK(o.connects == 2);
     }
     const auto refused = [&](const Certificate& c, const std::string& trusted, const char* host = "localhost") {
         bool reached = false;

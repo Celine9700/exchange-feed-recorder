@@ -577,6 +577,12 @@ struct Network::Impl {
             const int n = epoll_wait(epoll, ready, 16, 20);
             const std::int64_t woke = mono_now();
             if (n < 0 && errno != EINTR) throw std::runtime_error("epoll failed");
+            if (watch_sleep.slept(woke, config.wall_clock())) {
+                // Whatever waits in the sockets is old and would look new. Switch every book off and start again.
+                for (Connection& c : connections)
+                    if (c.phase != Phase::waiting && !c.finished) end(c, "this computer slept or stood still");
+                continue;
+            }
             for (int i = 0; i < n; ++i) {
                 auto* c = static_cast<Connection*>(ready[i].data.ptr);
                 if (!c) {
@@ -627,6 +633,7 @@ struct Network::Impl {
     std::vector<std::thread> lookups;
     std::uint32_t last_id = 0;
     std::int64_t rest_blocked_until = 0;
+    SleepWatch watch_sleep;
 };
 
 Network::Network(NetworkConfig config, Ring& ring, const SnapshotWish& wish)
