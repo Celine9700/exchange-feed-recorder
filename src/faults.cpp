@@ -68,7 +68,7 @@ std::string snapshot_text(const Engine& engine, Venue venue, std::int64_t venue_
     if (venue == Venue::binance) return "{\"lastUpdateId\":" + std::to_string(s.sequence) + ",\"bids\":" + bids + ",\"asks\":" + asks + "}";
     if (venue == Venue::okx)
         return R"({"arg":{"channel":"books","instId":"BTC-USDT"},"action":"snapshot","data":[{"asks":)" + asks + ",\"bids\":" + bids +
-               ",\"ts\":\"" + std::to_string(venue_ns / 1'000'000) + "\",\"seqId\":" + std::to_string(s.sequence) + ",\"prevSeqId\":-1}]}";
+               ",\"ts\":\"" + std::to_string(venue_ns / 1'000'000) + "\",\"checksum\":0,\"seqId\":" + std::to_string(s.sequence) + ",\"prevSeqId\":-1}]}";
     const std::chrono::sys_time<std::chrono::microseconds> time{std::chrono::microseconds(venue_ns / 1000)};
     return R"({"channel":"book","type":"snapshot","data":[{"symbol":"BTC/USDT","bids":)" + bids + ",\"asks\":" + asks +
            ",\"checksum\":" + std::to_string(s.sequence) + ",\"timestamp\":\"" + std::format("{:%FT%T}Z", time) + "\"}]}";

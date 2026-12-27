@@ -26,13 +26,35 @@ struct FeedConfig {
 std::int64_t mono_now();
 std::int64_t wall_now();
 
+// Notices that the computer slept or this thread stood still. The monotonic clock stops during
+// sleep, so timers based on it see nothing, but wall time jumps ahead of it. CLOCK_BOOTTIME should
+// show a sleep too, but inside WSL it stops as well.
+class SleepWatch {
+public:
+    static constexpr std::int64_t limit = 1'000'000'000;
+    // Call often. True when more than a second passed unseen since the call before.
+    bool slept(std::int64_t mono, std::int64_t wall) {
+        const bool first = mono_ == 0;
+        const std::int64_t moved = (wall - mono) - (wall_ - mono_), waited = mono - mono_;
+        mono_ = mono;
+        wall_ = wall;
+        return !first && (moved > limit || moved < -limit || waited > limit);
+    }
+
+private:
+    std::int64_t mono_ = 0, wall_ = 0;
+};
+
 struct NetworkConfig {
     std::vector<FeedConfig> feeds;
     std::string ca_file;                      // empty means the system's trusted certificates
-    std::int64_t idle_ping_ns = 15'000'000'000;
-    std::int64_t idle_close_ns = 30'000'000'000;
+    // Every venue normally sends something at least once a second. After three silent seconds the
+    // connection counts as dead, because a book that is no longer updated must not stay valid.
+    std::int64_t idle_ping_ns = 1'500'000'000;
+    std::int64_t idle_close_ns = 3'000'000'000;
     std::int64_t first_backoff_ns = 500'000'000;
     std::int64_t max_backoff_ns = 30'000'000'000;
+    std::function<std::int64_t()> wall_clock = wall_now;  // tests replace it to imitate a sleep
     std::int64_t cut_every_ns = 0;            // fault injection: cut one connection this often
 };
 

@@ -51,7 +51,6 @@ report = {"machine": {"cpu": cpu, "threads": os.cpu_count(), "system": platform.
           "messages": runs["now"][0]["messages"], "runs": 7, "speed": speed, "flood": flood, "highest_sustained_rate_tried": sustained,
           "seconds_taken": round(time.time() - started)}
 path = Path(__file__).resolve().parent.parent / "reports" / "bench.json"
-path.parent.mkdir(exist_ok=True)
 path.write_text(json.dumps(report, indent=1) + "\n")
 for name, row in speed.items():
     print(name, "messages per second", round(row["per_second"]["median"]), "p50/p99/p99.9 ns", *(row["ns"]["all"][p]["median"] for p in ("p50", "p99", "p999")),

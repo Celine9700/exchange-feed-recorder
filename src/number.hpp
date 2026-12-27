@@ -56,7 +56,7 @@ inline bool parse_integer(std::string_view text, std::int64_t& out) {
     return true;
 }
 
-// 1970-01-01T00:00:01Z to nanoseconds since 1970.
+// 2026-12-26T00:14:35.997323Z to nanoseconds since 1970.
 inline bool parse_rfc3339(std::string_view t, std::int64_t& out) {
     if (t.size() < 20 || t[4] != '-' || t[7] != '-' || t[10] != 'T' || t[13] != ':' || t[16] != ':' ||
         t.back() != 'Z')

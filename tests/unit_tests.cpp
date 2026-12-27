@@ -9,33 +9,15 @@
 #include <string>
 #include <thread>
 
-#include "check.hpp"
-#include "number.hpp"
-#include "json.hpp"
-#include "record.hpp"
-#include "ring.hpp"
-#include "websocket.hpp"
-#include "engine.hpp"
 #include "builder.hpp"
+#include "check.hpp"
 #include "faults.hpp"
+#include "websocket.hpp"
 
 using namespace feed;
 using namespace std::string_literals;
 
 namespace {
-
-void numbers() {
-    Decimal d{};
-    CHECK(parse_decimal("49760.98000000", d) && d.value == 4'976'098'000'000 && d.decimals == 8);
-    CHECK(parse_decimal("7", d) && d.value == 7 * unit && d.decimals == 0);
-    CHECK(parse_decimal("0.00000001", d) && d.value == 1);
-    CHECK(parse_decimal("92233720368.54775799", d) && d.value == 9'223'372'036'854'775'799);
-    for (const char* bad : {"", ".", "1.", ".1", "-1", "1e5", "1.123456789", "92233720368.54775808", "99999999999999999999", "1.2.3", " 1"}) CHECK(!parse_decimal(bad, d));
-    std::int64_t t = 0;
-    CHECK(parse_rfc3339("1970-01-01T00:00:01Z", t) && t == 1'000'000'000);
-    CHECK(crc32("123456789") == 0xCBF43926U);  // the standard check value
-    CHECK(crc32("6789", 4, crc32("12345")) == 0xCBF43926U);
-}
 
 void json() {
     JsonDoc d;
@@ -52,148 +34,20 @@ void json() {
     CHECK(items == 2);
 }
 
-void file_format() {
-    const auto path = (std::filesystem::temp_directory_path() / ("feed-test-" + std::to_string(::getpid()))).string();
-    std::filesystem::remove(path);
-    std::vector<std::size_t> ends;
-    {
-        Writer w(path, "{\"a\":1}");
-        ends.push_back(w.bytes());
-        for (int i = 0; i < 4; ++i) {
-            Header h{};
-            h.type = RecordType::message;
-            h.index = static_cast<std::uint64_t>(i);
-            w.write(h, std::string(static_cast<std::size_t>(10 * i), 'a'));
-            ends.push_back(w.bytes());
-        }
-        w.flush();
-    }
-    std::ifstream f(path, std::ios::binary);
-    const std::string whole((std::istreambuf_iterator<char>(f)), {});
-    CHECK(whole.size() == ends.back());
-    const auto read = [&](const std::string& bytes) {
-        std::ofstream(path, std::ios::binary | std::ios::trunc) << bytes;
-        std::string out;
-        Reader r(path);
-        Header h;
-        std::string_view p;
-        ReadStatus s;
-        while ((s = r.next(h, p)) != ReadStatus::end && s != ReadStatus::truncated) out += s == ReadStatus::record ? std::to_string(h.index) : "x";
-        return out + (s == ReadStatus::end ? "." : "t");
-    };
-    CHECK(read(whole) == "0123.");
-    // Cut the file at every length: whole records survive and the rest is reported.
-    for (std::size_t n = ends[0]; n < whole.size(); ++n) {
-        std::size_t complete = 0;
-        while (complete < 4 && ends[complete + 1] <= n) ++complete;
-        const std::string want = std::string("0123").substr(0, complete) + (n == ends[complete] ? "." : "t");
-        CHECK(read(whole.substr(0, n)) == want);
-    }
-    // Damage every byte of the second record in turn: only that record is lost, and it is noticed.
-    for (std::size_t at = ends[1]; at < ends[2]; ++at) {
-        std::string broken = whole;
-        broken[at] = static_cast<char>(broken[at] ^ 0x41);
-        const std::string got = read(broken);
-        CHECK(got == "0x23.");
-    }
-    std::string head = whole;
-    head[18] = 'X';
-    bool threw = false;
-    try {
-        read(head);
-    } catch (const std::exception&) {
-        threw = true;
-    }
-    CHECK(threw);
-    std::filesystem::remove(path);
-}
-
-void ring_threads() {
-    // A small ring that wraps thousands of times, with sizes from nothing to half of it.
-    Ring ring(8192);
-    constexpr int total = 60'000;
-    std::uint64_t refused = 0;
-    std::thread writer([&] {
-        std::mt19937 random(1);
-        std::string text;
-        for (int i = 0; i < total; ++i) {
-            text.assign(random() % (i % 50 ? 300 : 4000), static_cast<char>('a' + i % 26));
-            Header h{};
-            h.index = static_cast<std::uint64_t>(i);
-            while (!ring.push(h, text)) {
-                ++refused;
-                std::this_thread::yield();
-            }
-        }
-    });
-    bool good = true;
-    for (int i = 0; i < total; ++i) {
-        Header h;
-        std::string_view p;
-        while (!ring.front(h, p)) ring.wait(std::chrono::microseconds(1));
-        good = good && h.index == static_cast<std::uint64_t>(i) && p.find_first_not_of(static_cast<char>('a' + i % 26)) == std::string_view::npos;
-        ring.pop();
-    }
-    writer.join();
-    CHECK(good);
-    CHECK(refused > 0);
-    CHECK(ring.used() == 0 && ring.peak() <= ring.capacity());
-    CHECK(!ring.push(Header{}, std::string(9000, 'x')));
-}
-
-void websocket() {
-    using namespace feed::ws;
-    CHECK(accept_key("dGhlIHNhbXBsZSBub25jZQ==") == "s3pPLMBiTxaQ9kYGzzhZRbK+xOo=");  // from RFC 6455
-    CHECK(encode(Op::text, "Hello", {0x37, 0xfa, 0x21, 0x3d}) == "\x81\x85\x37\xfa\x21\x3d\x7f\x9f\x4d\x51\x58");
-    CHECK(encode(Op::text, std::string(126, 'a'), {}).substr(1, 3) == "\xfe\x00\x7e"s);
-    CHECK(encode(Op::text, std::string(65536, 'a'), {}).substr(1, 9) == "\xff\x00\x00\x00\x00\x00\x01\x00\x00"s);
-
-    std::string why;
-    const std::string key = "dGhlIHNhbXBsZSBub25jZQ==";
-    const std::string yes = "HTTP/1.1 101 Switching Protocols\r\nupgrade: WebSocket\r\nCONNECTION: upgrade\r\nSec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\n\r\n";
-    CHECK(check_upgrade(yes + "extra", key, why) == static_cast<int>(yes.size()));
-    CHECK(check_upgrade(yes.substr(0, 60), key, why) == 0);
-    CHECK(check_upgrade(yes, "another key", why) == -1);
-    CHECK(check_upgrade("HTTP/1.1 403 Forbidden\r\n\r\n", key, why) == -1);
-    CHECK(check_upgrade(std::string(20000, 'x'), key, why) == -1);
-
-    // One message in three pieces with a ping between them, fed one byte at a time.
-    const std::string bytes = "\x01\x02He\x89\x01p\x00\x02ll\x80\x01o\x81\x02ok"s;
-    Decoder d(100);
-    std::string seen;
-    for (const char c : bytes) {
-        d.feed(&c, 1);
-        Op op{};
-        std::string_view p;
-        for (Decoder::Status s; (s = d.next(op, p)) != Decoder::Status::need_more;) {
-            CHECK(s != Decoder::Status::error);
-            seen += (s == Decoder::Status::control ? "ping:" : "text:") + std::string(p) + ";";
-        }
-    }
-    CHECK(seen == "ping:p;text:Hello;text:ok;");
-    const auto refused = [](const std::string& b, std::uint16_t code) {
-        Decoder x(100);
-        x.feed(b.data(), b.size());
-        Op op{};
-        std::string_view p;
-        Decoder::Status s;
-        while ((s = x.next(op, p)) == Decoder::Status::message || s == Decoder::Status::control) {}
-        return s == Decoder::Status::error && x.close_code() == code;
-    };
-    CHECK(refused("\x81\x81\x01\x02\x03\x04z"s, 1002));      // masked by the server
-    CHECK(refused("\xC1\x01z"s, 1002));                      // reserved bit
-    CHECK(refused("\x83\x01z"s, 1002));                      // unknown type
-    CHECK(refused("\x09\x01z"s, 1002));                      // split ping
-    CHECK(refused("\x89\x7e\x00\x7e"s, 1002));               // long ping
-    CHECK(refused("\x80\x01z"s, 1002));                      // continues nothing
-    CHECK(refused("\x01\x01z\x81\x01z"s, 1002));             // new message inside another
-    CHECK(refused("\x81\x7e\x00\x05hello"s, 1002));          // length not in shortest form
-    CHECK(refused("\x81\x7e\x00\xff"s, 1009));               // too large, refused from the header alone
-    CHECK(refused("\x81\x7f\xff\xff\xff\xff\xff\xff\xff\xff"s, 1009));
-    CHECK(refused("\x01\x40"s + std::string(64, 'a') + "\x80\x40"s, 1009));  // too large once joined
-    CHECK(refused("\x81\x02\xc3\x28"s, 1007));               // not UTF-8
-    CHECK(valid_utf8("plain ascii text, then \xc3\xa9 \xe2\x82\xac \xf0\x9f\x98\x80"));
-    for (const char* bad : {"\xc0\xaf", "\xed\xa0\x80", "\xf5\x80\x80\x80", "\xe2\x82", "\x80", "\xf4\x90\x80\x80", "\xe0\x80\x80"}) CHECK(!valid_utf8(bad));
+void numbers() {
+    Decimal d{};
+    CHECK(parse_decimal("49760.98000000", d) && d.value == 4'976'098'000'000 && d.decimals == 8);
+    CHECK(parse_decimal("7", d) && d.value == 7 * unit && d.decimals == 0);
+    CHECK(parse_decimal("0.00000001", d) && d.value == 1);
+    CHECK(parse_decimal("92233720368.54775799", d) && d.value == 9'223'372'036'854'775'799);
+    for (const char* bad : {"", ".", "1.", ".1", "-1", "1e5", "1.123456789", "92233720368.54775808", "99999999999999999999", "1.2.3", " 1"}) CHECK(!parse_decimal(bad, d));
+    std::int64_t t = 0;
+    CHECK(parse_rfc3339("2026-12-26T00:14:35.997323Z", t) && t == 1'798'244'075'997'323'000);
+    CHECK(parse_rfc3339("1970-01-01T00:00:01Z", t) && t == 1'000'000'000);
+    for (const char* bad : {"2026-13-01T00:00:00Z", "2026-02-30T00:00:00Z", "2026-12-26T24:00:00Z", "2026-12-26T00:00:00", "2026-12-26 00:00:00Z", "2026-12-26T00:00:00.Z", "2026-1--26T00:00:00Z"})
+        CHECK(!parse_rfc3339(bad, t));
+    CHECK(crc32("123456789") == 0xCBF43926U);  // the standard check value
+    CHECK(crc32("6789", 4, crc32("12345")) == 0xCBF43926U);
 }
 
 struct Run {
@@ -212,7 +66,7 @@ struct Run {
 };
 
 std::string depth(int first, int last, const std::string& bids, const std::string& asks) {
-    return R"({"stream":"btcusdt@depth@100ms","data":{"e":"depthUpdate","E":1600000000814000,"s":"BTCUSDT","U":)" + std::to_string(first) + ",\"u\":" + std::to_string(last) +
+    return R"({"stream":"btcusdt@depth@100ms","data":{"e":"depthUpdate","E":1798244062814000,"s":"BTCUSDT","U":)" + std::to_string(first) + ",\"u\":" + std::to_string(last) +
            ",\"b\":[" + bids + "],\"a\":[" + asks + "]}}";
 }
 std::string rest(int id) { return "{\"lastUpdateId\":" + std::to_string(id) + R"(,"bids":[["99.00","1"],["98.00","2"]],"asks":[["101.00","3"]]})"; }
@@ -224,7 +78,7 @@ void binance_rules() {
     r.type(b, RecordType::connected);
     CHECK(!r.e.wants_snapshot(0));  // the first update must come before the snapshot
     r.say(b, depth(10, 12, R"(["99.50","1"])", ""));
-    CHECK(r.e.wants_snapshot(0) && r.last.seq_a == 10 && r.last.seq_b == 12 && r.last.venue_ns == 1'600'000'000'814'000'000);
+    CHECK(r.e.wants_snapshot(0) && r.last.seq_a == 10 && r.last.seq_b == 12 && r.last.venue_ns == 1'798'244'062'814'000'000);
     r.type(b, RecordType::snapshot, rest(9));  // older than the first update seen: ask again
     CHECK(!s.valid && s.count.snapshots_too_old == 1 && r.e.wants_snapshot(0));
     r.say(b, depth(13, 15, R"(["99.00","0"])", ""));
@@ -257,7 +111,7 @@ void binance_rules() {
     CHECK(s.quote.bid == 9'910'000'000 && s.count.old_quotes == 1 && !r.e.quote_changed());
     r.type(b, RecordType::dropped);
     CHECK(!s.quote.valid && r.e.quote_changed());
-    const auto trade = [](int id) { return R"({"stream":"btcusdt@trade","data":{"e":"trade","E":1600000001675123,"s":"BTCUSDT","t":)" + std::to_string(id) + R"(,"p":"99","q":"0.5","T":1600000001675001,"m":true}})"; };
+    const auto trade = [](int id) { return R"({"stream":"btcusdt@trade","data":{"e":"trade","E":1798244063675123,"s":"BTCUSDT","t":)" + std::to_string(id) + R"(,"p":"99","q":"0.5","T":1798244063675001,"m":true}})"; };
     r.say(b, trade(5));
     CHECK(r.e.trades().size() == 1 && !r.e.trades()[0].buyer_took && r.e.trades()[0].size == unit / 2);
     r.say(b, trade(6));
@@ -267,7 +121,7 @@ void binance_rules() {
 
 std::string okx(const char* action, int before, int id, const std::string& bids, const std::string& asks) {
     return R"({"arg":{"channel":"books","instId":"BTC-USDT"},"action":")"s + action + R"(","data":[{"asks":[)" + asks + "],\"bids\":[" + bids +
-           R"(],"ts":"1597026383085","prevSeqId":)" + std::to_string(before) + ",\"seqId\":" + std::to_string(id) + "}]}";
+           R"(],"ts":"1597026383085","checksum":0,"prevSeqId":)" + std::to_string(before) + ",\"seqId\":" + std::to_string(id) + "}]}";
 }
 
 void okx_rules() {
@@ -384,6 +238,164 @@ void kraken_checksum_reuse() {
     CHECK(!e.venue(2).valid);
 }
 
+void websocket() {
+    using namespace feed::ws;
+    CHECK(accept_key("dGhlIHNhbXBsZSBub25jZQ==") == "s3pPLMBiTxaQ9kYGzzhZRbK+xOo=");  // from RFC 6455
+    CHECK(encode(Op::text, "Hello", {0x37, 0xfa, 0x21, 0x3d}) == "\x81\x85\x37\xfa\x21\x3d\x7f\x9f\x4d\x51\x58");
+    CHECK(encode(Op::text, std::string(126, 'a'), {}).substr(1, 3) == "\xfe\x00\x7e"s);
+    CHECK(encode(Op::text, std::string(65536, 'a'), {}).substr(1, 9) == "\xff\x00\x00\x00\x00\x00\x01\x00\x00"s);
+
+    std::string why;
+    const std::string key = "dGhlIHNhbXBsZSBub25jZQ==";
+    const std::string yes = "HTTP/1.1 101 Switching Protocols\r\nupgrade: WebSocket\r\nCONNECTION: upgrade\r\nSec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\n\r\n";
+    CHECK(check_upgrade(yes + "extra", key, why) == static_cast<int>(yes.size()));
+    CHECK(check_upgrade(yes.substr(0, 60), key, why) == 0);
+    CHECK(check_upgrade(yes, "another key", why) == -1);
+    CHECK(check_upgrade("HTTP/1.1 403 Forbidden\r\n\r\n", key, why) == -1);
+    CHECK(check_upgrade(std::string(20000, 'x'), key, why) == -1);
+
+    // One message in three pieces with a ping between them, fed one byte at a time.
+    const std::string bytes = "\x01\x02He\x89\x01p\x00\x02ll\x80\x01o\x81\x02ok"s;
+    Decoder d(100);
+    std::string seen;
+    for (const char c : bytes) {
+        d.feed(&c, 1);
+        Op op{};
+        std::string_view p;
+        for (Decoder::Status s; (s = d.next(op, p)) != Decoder::Status::need_more;) {
+            CHECK(s != Decoder::Status::error);
+            seen += (s == Decoder::Status::control ? "ping:" : "text:") + std::string(p) + ";";
+        }
+    }
+    CHECK(seen == "ping:p;text:Hello;text:ok;");
+    const auto refused = [](const std::string& b, std::uint16_t code) {
+        Decoder x(100);
+        x.feed(b.data(), b.size());
+        Op op{};
+        std::string_view p;
+        Decoder::Status s;
+        while ((s = x.next(op, p)) == Decoder::Status::message || s == Decoder::Status::control) {}
+        return s == Decoder::Status::error && x.close_code() == code;
+    };
+    CHECK(refused("\x81\x81\x01\x02\x03\x04z"s, 1002));      // masked by the server
+    CHECK(refused("\xC1\x01z"s, 1002));                      // reserved bit
+    CHECK(refused("\x83\x01z"s, 1002));                      // unknown type
+    CHECK(refused("\x09\x01z"s, 1002));                      // split ping
+    CHECK(refused("\x89\x7e\x00\x7e"s, 1002));               // long ping
+    CHECK(refused("\x80\x01z"s, 1002));                      // continues nothing
+    CHECK(refused("\x01\x01z\x81\x01z"s, 1002));             // new message inside another
+    CHECK(refused("\x81\x7e\x00\x05hello"s, 1002));          // length not in shortest form
+    CHECK(refused("\x81\x7e\x00\xff"s, 1009));               // too large, refused from the header alone
+    CHECK(refused("\x81\x7f\xff\xff\xff\xff\xff\xff\xff\xff"s, 1009));
+    CHECK(refused("\x01\x40"s + std::string(64, 'a') + "\x80\x40"s, 1009));  // too large once joined
+    CHECK(refused("\x81\x02\xc3\x28"s, 1007));               // not UTF-8
+    CHECK(valid_utf8("plain ascii text, then \xc3\xa9 \xe2\x82\xac \xf0\x9f\x98\x80"));
+    for (const char* bad : {"\xc0\xaf", "\xed\xa0\x80", "\xf5\x80\x80\x80", "\xe2\x82", "\x80", "\xf4\x90\x80\x80", "\xe0\x80\x80"}) CHECK(!valid_utf8(bad));
+}
+
+void ring_threads() {
+    // A small ring that wraps thousands of times, with sizes from nothing to half of it.
+    Ring ring(8192);
+    constexpr int total = 60'000;
+    std::uint64_t refused = 0;
+    std::thread writer([&] {
+        std::mt19937 random(1);
+        std::string text;
+        for (int i = 0; i < total; ++i) {
+            text.assign(random() % (i % 50 ? 300 : 4000), static_cast<char>('a' + i % 26));
+            Header h{};
+            h.index = static_cast<std::uint64_t>(i);
+            while (!ring.push(h, text)) {
+                ++refused;
+                std::this_thread::yield();
+            }
+        }
+    });
+    bool good = true;
+    for (int i = 0; i < total; ++i) {
+        Header h;
+        std::string_view p;
+        while (!ring.front(h, p)) ring.wait(std::chrono::microseconds(1));
+        good = good && h.index == static_cast<std::uint64_t>(i) && p.find_first_not_of(static_cast<char>('a' + i % 26)) == std::string_view::npos;
+        ring.pop();
+    }
+    writer.join();
+    CHECK(good);
+    CHECK(refused > 0);
+    CHECK(ring.used() == 0 && ring.peak() <= ring.capacity());
+    CHECK(!ring.push(Header{}, std::string(9000, 'x')));
+}
+
+void file_format() {
+    const auto path = (std::filesystem::temp_directory_path() / ("feed-test-" + std::to_string(::getpid()))).string();
+    std::filesystem::remove(path);
+    std::vector<std::size_t> ends;
+    {
+        Writer w(path, "{\"a\":1}");
+        ends.push_back(w.bytes());
+        for (int i = 0; i < 4; ++i) {
+            Header h{};
+            h.type = RecordType::message;
+            h.index = static_cast<std::uint64_t>(i);
+            w.write(h, std::string(static_cast<std::size_t>(10 * i), 'a'));
+            ends.push_back(w.bytes());
+        }
+        w.flush();
+    }
+    std::ifstream f(path, std::ios::binary);
+    const std::string whole((std::istreambuf_iterator<char>(f)), {});
+    CHECK(whole.size() == ends.back());
+    const auto read = [&](const std::string& bytes) {
+        std::ofstream(path, std::ios::binary | std::ios::trunc) << bytes;
+        std::string out;
+        Reader r(path);
+        Header h;
+        std::string_view p;
+        ReadStatus s;
+        while ((s = r.next(h, p)) != ReadStatus::end && s != ReadStatus::truncated) out += s == ReadStatus::record ? std::to_string(h.index) : "x";
+        return out + (s == ReadStatus::end ? "." : "t");
+    };
+    CHECK(read(whole) == "0123.");
+    // Cut the file at every length: whole records survive and the rest is reported.
+    for (std::size_t n = ends[0]; n < whole.size(); ++n) {
+        std::size_t complete = 0;
+        while (complete < 4 && ends[complete + 1] <= n) ++complete;
+        const std::string want = std::string("0123").substr(0, complete) + (n == ends[complete] ? "." : "t");
+        CHECK(read(whole.substr(0, n)) == want);
+    }
+    // Damage every byte of the second record in turn: only that record is lost, and it is noticed.
+    for (std::size_t at = ends[1]; at < ends[2]; ++at) {
+        std::string broken = whole;
+        broken[at] = static_cast<char>(broken[at] ^ 0x41);
+        const std::string got = read(broken);
+        CHECK(got == "0x23.");
+    }
+    std::string head = whole;
+    head[18] = 'X';
+    bool threw = false;
+    try {
+        read(head);
+    } catch (const std::exception&) {
+        threw = true;
+    }
+    CHECK(threw);
+    std::filesystem::remove(path);
+}
+
+// Clock readings around the sleeps in the recording of 25 and 26 December 2026, in milliseconds.
+void sleeping() {
+    constexpr std::int64_t ms = 1'000'000;
+    SleepWatch w;
+    CHECK(!w.slept(1000 * ms, 500'000 * ms));
+    CHECK(!w.slept(1020 * ms, 500'020 * ms));
+    CHECK(w.slept(1027 * ms, 506'072 * ms));             // six seconds passed while our clock counted seven ms
+    CHECK(!w.slept(1047 * ms, 506'092 * ms));            // reported once
+    CHECK(w.slept(1067 * ms, 506'112 * ms + 14'265'646 * ms));
+    CHECK(!w.slept(1087 * ms, 506'132 * ms + 14'265'166 * ms));  // small corrections of wall time are normal
+    CHECK(w.slept(2100 * ms, 507'145 * ms + 14'265'166 * ms));   // this thread stood still for over a second
+    CHECK(w.slept(2120 * ms, 0));                         // wall time set back
+}
+
 // A ring too small for the traffic: every loss must be counted, told to the builder, and turn the book off.
 void overload() {
     Ring ring(4096);
@@ -437,15 +449,16 @@ void overload() {
 }  // namespace
 
 int main() {
-    numbers();
     json();
-    file_format();
-    ring_threads();
-    websocket();
+    numbers();
     binance_rules();
     okx_rules();
     kraken_rules();
     kraken_checksum_reuse();
+    websocket();
+    ring_threads();
+    file_format();
+    sleeping();
     overload();
     return finish("unit tests");
 }

@@ -35,7 +35,7 @@ int main(int argc, char** argv) {
                             static_cast<unsigned long long>(r.wrong_deep), static_cast<unsigned long long>(r.compared), middle,
                             r.off_ns.empty() ? 0.0 : static_cast<double>(r.off_ns.back()) / 1e6);
                 first = false;
-                // Sequence numbers alone cannot catch a changed digit. Every other fault must be.
+                // A changed digit cannot be seen on venues that publish no checksum. Every other fault must be.
                 broken = broken || (r.wrong_top > 0 && static_cast<Fault>(f) != Fault::corrupt);
             }
         std::printf("]}\n");
