@@ -120,6 +120,51 @@ The full recording is 1.2 GB and stays on my computer. A 45-second sample is in 
 
 [Research note](note.md) · [Plan and changes](protocol.json) · [Defects found](review.md)
 
+## Development history
+
+The [original commits](https://github.com/Celine9700/exchange-feed-recorder/commits/1a83426046925ede3ae4ecb88719eebfb92f3ef9) record the December 2026 study. The [step-by-step history](https://github.com/Celine9700/exchange-feed-recorder/commits/f4d1fccf56421892d6b1fe88981728504c35262e) reconstructs the order books, feed recorder and replay checks from that work. The dates in this sequence are illustrative.
+
+<details>
+<summary>Browse all 33 changes by date</summary>
+
+| Illustrative date | Change |
+| --- | --- |
+| [2025-08-18](https://github.com/Celine9700/exchange-feed-recorder/commit/5a9f587d3e3c68ae645f0200d6fadb28e5c310c7) | Parse prices and sizes as fixed-point integers |
+| [2025-08-20](https://github.com/Celine9700/exchange-feed-recorder/commit/71e8416b8aa8a35169a89dfb6d036d5bb7295320) | Read UTC timestamps down to the nanosecond |
+| [2025-08-24](https://github.com/Celine9700/exchange-feed-recorder/commit/167444e51b63e6e87989630b090338d3ff6162dd) | Let CRC32 pick up where the last chunk left off |
+| [2025-08-29](https://github.com/Celine9700/exchange-feed-recorder/commit/c1e38c1e20744cc6ec382726f571e8637e4756fb) | Keep JSON numbers as slices of the original text |
+| [2025-09-02](https://github.com/Celine9700/exchange-feed-recorder/commit/680afa877b6adf40c8b0d33fe7380d9b3680ab1c) | Sort each side of the book with the best price first |
+| [2025-09-05](https://github.com/Celine9700/exchange-feed-recorder/commit/4ef52497f3e32487f9d55ac3783052f11b9f7a07) | Keep the trailing zeros in Kraken's checksum |
+| [2025-09-09](https://github.com/Celine9700/exchange-feed-recorder/commit/910cbb19c1072766b34c9a1bc3e2871bb500bdc1) | Save raw feed messages with a 72-byte header |
+| [2025-09-13](https://github.com/Celine9700/exchange-feed-recorder/commit/9251fed82a454c2c5849ace4f576dbcfcc10204a) | Resume reading at the next good record after a bad CRC |
+| [2025-09-14](https://github.com/Celine9700/exchange-feed-recorder/commit/6a53329932a578b9eead74ab4d4c69018047a9dd) | Test every way to cut the recording short |
+| [2025-09-19](https://github.com/Celine9700/exchange-feed-recorder/commit/532ecc5f4a4d0e4332af611947e9f5ea5f56f51b) | Give each message as many ring slots as it needs |
+| [2025-09-24](https://github.com/Celine9700/exchange-feed-recorder/commit/81ae844b9813b6b5b85a69791d1043867ca9e084) | Wake the reader when a message lands in the ring |
+| [2025-10-01](https://github.com/Celine9700/exchange-feed-recorder/commit/694ec0d6b5c4f2afca4917a0503615c697d84757) | Verify the server's reply to the WebSocket upgrade |
+| [2025-10-03](https://github.com/Celine9700/exchange-feed-recorder/commit/1507903d3752c34e5801917b6c9555a250c4ce1c) | Mask client frames and check the payload length boundaries |
+| [2025-10-07](https://github.com/Celine9700/exchange-feed-recorder/commit/a93c42ae9730a5e8966e38275b01dba6b500c813) | Let a ping interrupt a fragmented message |
+| [2025-10-08](https://github.com/Celine9700/exchange-feed-recorder/commit/ebe29e280f07c35cc70ce85125622d052672fe6d) | Check which close code each broken frame deserves |
+| [2025-10-17](https://github.com/Celine9700/exchange-feed-recorder/commit/c0613b5a2281e9c05a4e1026d262345351f8cd8c) | Buffer Binance updates while the snapshot is on its way |
+| [2025-10-22](https://github.com/Celine9700/exchange-feed-recorder/commit/040a6ffc9dd4c9aa2bced2f09e7e053e19d01715) | Handle OKX sequence numbers that go backwards after a reset |
+| [2025-10-27](https://github.com/Celine9700/exchange-feed-recorder/commit/b81bd1f09dc452b032e4d56715ec60cc65227823) | Reject Kraken book updates that fail the checksum |
+| [2025-10-30](https://github.com/Celine9700/exchange-feed-recorder/commit/7d35594637644e8418ee0c18140e08f3b381cf7e) | Reuse Kraken's checksum for changes below the top ten |
+| [2025-11-08](https://github.com/Celine9700/exchange-feed-recorder/commit/e80401d04abf1fe5b087b89efddfa070cb677660) | Watch all three TLS feeds in one epoll loop |
+| [2025-11-14](https://github.com/Celine9700/exchange-feed-recorder/commit/061610fc9fdbe6252ac39427eb363a1a2add0d0d) | Exercise reconnects and bad certificates on localhost |
+| [2025-11-19](https://github.com/Celine9700/exchange-feed-recorder/commit/34beb8f75780b9fe92db0c6f405f6935fdbeec10) | Send book checkpoints and gaps to the disk writer |
+| [2025-11-25](https://github.com/Celine9700/exchange-feed-recorder/commit/4796d32765212d7ba32c42ebc558986d683d87a2) | Start all three feeds from the record command |
+| [2025-11-27](https://github.com/Celine9700/exchange-feed-recorder/commit/9f8cad2f89fc40a7f5f32599b04d44d3a56d9b58) | Spell out the recording format byte by byte |
+| [2025-12-04](https://github.com/Celine9700/exchange-feed-recorder/commit/f3201a2458ae5e478fd4a1199d53ce6e626be64f) | Replay the feed and flag the first checkpoint mismatch |
+| [2025-12-09](https://github.com/Celine9700/exchange-feed-recorder/commit/07ecbb0a2e9485d26e377e19fbeb901c2a0f8920) | Break down live processing times by message type |
+| [2026-01-12](https://github.com/Celine9700/exchange-feed-recorder/commit/72d6f6ffbb28c8d77172872180994f754e4bffb0) | Time replay with the messages already in memory |
+| [2026-01-16](https://github.com/Celine9700/exchange-feed-recorder/commit/8b46063c776b1acaaad30e5ee1613718ae089837) | Measure backlog by replaying messages at a fixed rate |
+| [2026-01-21](https://github.com/Celine9700/exchange-feed-recorder/commit/96b3d8616e5a242287d8c3103cc8920d89f66d74) | Alternate benchmark runs and compare the final books |
+| [2026-01-29](https://github.com/Celine9700/exchange-feed-recorder/commit/481c8f476d8dfaf3171b96b870173bb1a6b37062) | Read plain and gzipped recordings in Python and verify the CRCs |
+| [2026-02-04](https://github.com/Celine9700/exchange-feed-recorder/commit/0981a7e61dbcb165b3eb61e59090480aabc5911f) | Cross-check the C++ books with a Python implementation |
+| [2026-02-12](https://github.com/Celine9700/exchange-feed-recorder/commit/f932047763eb3dadb9e8f7383c9ac5b36e7d3e75) | Turn a clean book back into an exchange snapshot |
+| [2026-02-19](https://github.com/Celine9700/exchange-feed-recorder/commit/f4d1fccf56421892d6b1fe88981728504c35262e) | Inject eight kinds of feed trouble and time the recovery |
+
+</details>
+
 ## License
 
 Copyright 2026 Celine Sana. The [Apache License 2.0](LICENSE) covers the original source code, tests and build scripts, subject to the exclusions below. See [NOTICE](NOTICE) for attribution.
